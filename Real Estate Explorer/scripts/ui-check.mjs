@@ -1,5 +1,6 @@
 // Run with a production build served on 127.0.0.1:4173. All data is synthetic.
 import { chromium } from 'playwright'
+import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js/lib/zip-core-native.js'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { scenarios } from '../src/demo.js'
@@ -460,6 +461,50 @@ try {
   console.log(
     'PASS · mode change, manual fact and partial append, undo, review group after last correction',
   )
+
+  // Same building and price, reversed order. Only ML # identifies the matching unit.
+  const spreadsheet = (status) => ({
+    name: 'Spreadsheet.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'ML #,Status,City,Address,Price,TypeDwel\r\n' +
+        `R101,${status},Richmond,101 700 Example Road,750000,APTU\r\n` +
+        'R102,A,Richmond,102 700 Example Road,750000,APTU',
+    ),
+  })
+  const zip = new ZipWriter(new BlobWriter(), { useWebWorkers: false })
+  await zip.add(
+    'Export.txt',
+    new TextReader(
+      'ML #\tStatus\tCity\tStreet Name\tList Price\tTypeDwel\tUnit AIRCO\tFaces S\tFaces SE\tPublic Remarks\r\n' +
+        'R102\tActive\tRichmond\tEXAMPLE\t750000\tAPTU\t\t\t640\tNo in-suite AC.\r\n' +
+        'R101\tActive\tRichmond\tEXAMPLE\t750000\tAPTU\t540\t639\t\t"Bright" home. In-suite AC.',
+    ),
+  )
+  const custom = {
+    name: 'Export.TMP.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(await (await zip.close()).arrayBuffer()),
+  }
+  await btn('导入房源').click()
+  const pair = q('dialog input[type=file][multiple]')
+  await pair.setInputFiles([spreadsheet('S'), custom])
+  await match(q('dialog [role=alert]'), '挂牌资料不一致')
+  assert.equal(await q('.import-preview').count(), 0)
+  await pair.setInputFiles([spreadsheet('A'), custom])
+  await match(q('.import-preview p'), 'R101 101 700 Example Road')
+  await page.getByLabel(/追加到现有批次/).uncheck()
+  await btn('替换并导入 2 套').click()
+  await match(q('.progress'), '2 / 2')
+  await ask('列治文公寓，客厅朝南或东南，带空调')
+  await match(q('.answer').last(), '1 套已符合')
+  assert.equal(await q('.listing').count(), 1)
+  await btn('查看 101 700 Example Road').click()
+  await match(q('.detail .status'), '已符合')
+  await match(q('.detail .block'), '"Bright" home. In-suite AC.')
+  await match(q('.detail .block'), 'AX1 Air Conditioning')
+  await close()
+  console.log('PASS · paired Paragon CSV + ZIP, status mismatch recovery and correct unit match')
   assert.deepEqual(errors, [])
   console.log('PASS · widths 320–1440px, no unexpected network requests or browser errors')
 } catch (e) {

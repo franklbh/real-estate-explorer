@@ -623,7 +623,7 @@ export function Importer({ incoming, onLoad, current, facts }) {
   const parsed = useMemo(() => {
     if (!input) return null
     try {
-      return { ...parseListings(input.text), name: input.name || 'Paragon 当前表格' }
+      return { ...parseListings(input.text, input.companion), name: input.name || 'Paragon 当前表格' }
     } catch (e) {
       return { error: e.message }
     }
@@ -640,15 +640,16 @@ export function Importer({ incoming, onLoad, current, facts }) {
       <div className="mbody">
         <p className="hint">仅导入获准使用的房源字段。保存到本机前，请核对 ML #、总数和列名。</p>
         <TableInput
-          title="选择或拖入 CSV / TSV 文件"
-          hint="Paragon → Spreadsheet → Export to CSV"
+          multiple
+          title="选择或拖入 CSV / TSV / ZIP 文件"
+          hint="同时选普通 CSV 和 Real Estate Explorer 的 .TMP.csv，可按 ML # 补齐地址和特殊条件。"
           label="或直接粘贴含表头的房源数据"
           placeholder="ML #,Address,City,List Price,Exposure,Public Remarks"
           value={text}
-          onChange={(t, name, problem = '') => {
-            set(t)
+          onChange={(t, name, problem = '', companion) => {
+            set(companion ? '' : t)
             fail(problem)
-            preview(name ? { text: t, name } : null)
+            preview(name ? { text: t, name, companion } : null)
           }}
         >
           <button
@@ -661,6 +662,7 @@ export function Importer({ incoming, onLoad, current, facts }) {
         </TableInput>
         {message && (
           <p className="warning" role="alert">
+            {input?.companion && <>{input.name} · </>}
             {message}
           </p>
         )}
@@ -676,6 +678,7 @@ export function Importer({ incoming, onLoad, current, facts }) {
         {result && (
           <div className="import-preview">
             <b>{parsed.name}</b>
+            {input.companion && <p>两份表格的 ML # 已逐套核对，完整地址来自普通 CSV。</p>}
             <p>
               共 {parsed.total} 行 · {parsed.listings.length} 套独立房源 · 重复 {parsed.duplicates} 行 ·
               跳过 {parsed.skipped} 行
@@ -714,6 +717,7 @@ export function Importer({ incoming, onLoad, current, facts }) {
         ) : (
           <button
             className="btn primary"
+            disabled={!!input?.companion}
             onClick={() => {
               fail('')
               preview({ text, name: '粘贴数据' })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import Papa from 'papaparse'
 import { appendBatch, civicAddress, fileKey, parseListings, propertyAddress } from '../src/import.js'
 import { identity, initial, scoreRow } from '../src/model.js'
-import { pageColumns } from '../extension/columns.js'
+import { normalizeHeading, pageColumns } from '../extension/columns.js'
 
 test('CSV, paste and extension use the same Paragon fields, separately tracking mode and dwelling', () => {
   for (const key of Object.values(pageColumns)) assert.equal(fileKey(key), key)
@@ -347,5 +347,37 @@ test('append preview never pairs a local correction with an unrelated source, in
     const [restored] = ok.batch.listings
     assert.deepEqual(restored, { ...raw, [a]: x, [b]: y })
     assert.equal(raw[b], undefined)
+  }
+})
+
+test('Paragon Spreadsheet abbreviations survive both CSV and page capture', () => {
+  const csv =
+    'ML #,Status,City,Address,Sub-Area/Community,Price Per SQFT,Sold Date,Price,Tot BR,Tot Baths,TotFlArea,Yr Blt,TypeDwel\n' +
+    'DEMO1,A,Richmond,101 100 Test Street,Central,$700,,"$850,000",2,3,"1,050",2009,Apartment/Condo'
+  const expected = {
+    id: 'DEMO1',
+    status: 'A',
+    city: 'Richmond',
+    address: '101 100 Test Street',
+    area: 'Central',
+    price: 850000,
+    beds: 2,
+    baths: 3,
+    sqft: 1050,
+    yearBuilt: 2009,
+    type: 'condo',
+    mode: 'sale',
+  }
+  assert.deepEqual(parseListings(csv).listings, [expected])
+  for (const [header, key] of [
+    ['Tot BR', 'beds'],
+    ['Tot Baths', 'baths'],
+    ['TotFlArea', 'sqft'],
+    ['TypeDwel', 'type'],
+    ['Sub-Area/Community', 'area'],
+    ['VwSpecify', 'view'],
+    ['PublicRmrk', 'remarks'],
+  ]) {
+    assert.equal(pageColumns[normalizeHeading(header)], key)
   }
 })

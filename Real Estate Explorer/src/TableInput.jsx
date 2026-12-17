@@ -1,23 +1,39 @@
 import React, { useRef } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
+import { readTableFile } from './tableFile.js'
 
 // Both import paths discard stale previews before reading another file. A later
 // selection or a paste wins even if the previous file finishes reading last.
-export default function TableInput({ title, hint, label, placeholder, value, onChange, children }) {
+export default function TableInput({
+  title,
+  hint,
+  label,
+  placeholder,
+  value,
+  onChange,
+  multiple = false,
+  children,
+}) {
   const file = useRef()
   const version = useRef(0)
-  async function load(selected) {
-    if (!selected) return
+  async function load(files) {
+    if (!files.length) return
     const request = ++version.current
     onChange('')
-    if (selected.size > 15_000_000) return onChange('', '', '请选择 15 MB 以内的文件。')
     try {
-      const text = await selected.text()
+      if (files.length > (multiple ? 2 : 1))
+        return onChange(
+          '',
+          '',
+          multiple ? '请选择一份表格，或同一批次的两份 Paragon 文件。' : '请一次选择一份表格。',
+        )
+      const selected = Array.from(files)
+      const [text, companion] = await Promise.all(selected.map(readTableFile))
       if (request !== version.current) return
-      if (!text.trim()) onChange('', '', '表格为空，请核对文件。')
-      else onChange(text, selected.name)
-    } catch {
-      if (request === version.current) onChange('', '', '无法读取文件，请改用粘贴。')
+      if (!text.trim() || companion?.trim() === '') onChange('', '', '表格为空，请核对文件。')
+      else onChange(text, selected.map((f) => f.name).join(' + '), '', companion)
+    } catch (error) {
+      if (request === version.current) onChange('', '', error.message)
     }
   }
   return (
@@ -29,7 +45,7 @@ export default function TableInput({ title, hint, label, placeholder, value, onC
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
-          load(e.dataTransfer.files[0])
+          load(e.dataTransfer.files)
         }}
       >
         <FileSpreadsheet />
@@ -39,10 +55,11 @@ export default function TableInput({ title, hint, label, placeholder, value, onC
       <input
         hidden
         type="file"
-        accept=".csv,.tsv,.txt"
+        multiple={multiple}
+        accept=".csv,.tsv,.txt,.zip"
         ref={file}
         onChange={(e) => {
-          load(e.target.files[0])
+          load(e.target.files)
           e.target.value = ''
         }}
       />

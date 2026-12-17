@@ -213,7 +213,7 @@ function groupValue(key, raw, rental) {
     .replace(/^[,，;；|·/\s]+|[,，;；|·/\s]+$/g, '')
 }
 
-function readRow(cells, keys, columns, invalid) {
+function readRow(cells, keys, columns, invalid, flags) {
   const item = {}
   let conflict = false
   function put(key, value) {
@@ -250,15 +250,15 @@ function readRow(cells, keys, columns, invalid) {
       key = 'type'
       columns.add(key)
     }
-    values.push([key, raw])
+    values.push([key, raw, flags?.[i]?.[1]])
   })
   const skipCodes = item.mode === 'rent' || item.mode === null
-  for (const [source, raw] of values) {
+  for (const [source, raw, expectedId] of values) {
     const key = fieldFor(source)
     let value
     if (featureCode.test(source)) {
       if (skipCodes) continue
-      value = tagValue(source, raw)
+      if (!expectedId || expectedId === raw) value = tagValue(source, expectedId ? '1' : raw)
     } else if (groups.includes(key)) {
       value = groupValue(key, raw, skipCodes)
     } else value = valueOf(key, raw)
@@ -290,6 +290,28 @@ function readRow(cells, keys, columns, invalid) {
   return conflict ? null : item
 }
 
+// Custom Export uses the feature's numeric ID, not a truthy flag. Only the
+// exact header/ID pairs in the Residential Attached template have this meaning.
+const paragonFlags = new Map([
+  ['Unit AIRCO', ['AX1', '540']],
+  ['Amenities AIRCO', ['AY1', '581']],
+  ['Heating GEOTH', ['AQ4', '497']],
+  ['Heating HPUMP', ['AQ5', '498']],
+  ['Seller CRTSL', ['AB4', '357']],
+  ['Faces E', ['BB1', '635']],
+  ['Faces N', ['BB2', '636']],
+  ['Faces NE', ['BB3', '637']],
+  ['Faces NW', ['BB4', '638']],
+  ['Faces S', ['BB5', '639']],
+  ['Faces SE', ['BB6', '640']],
+  ['Faces SW', ['BB7', '641']],
+  ['Faces W', ['BB8', '642']],
+  ['View OCE', ['BI4', '2033']],
+  ['View WAT', ['BI8', '2037']],
+  ['Site MARIN', ['AO12', '475']],
+  ['Site WATFP', ['AO22', '485']],
+])
+
 export function readTable(text) {
   if (typeof text !== 'string' || !text.trim())
     throw new Error('请粘贴含表头的房源表格，或选择 CSV 文件。')
@@ -301,9 +323,19 @@ export function readTable(text) {
   const delimiter =
     sep?.[1] ||
     (header.includes('\t') ? '\t' : header.includes(';') && !header.includes(',') ? ';' : ',')
-  const { data, errors } = Papa.parse(input, { delimiter, skipEmptyLines: 'greedy' })
+  // The downloaded TXT uses literal tabs. Quotes in Public Remarks are prose,
+  // including when a sentence begins with a quote. Other TSVs still support quoting.
+  const rawColumns = header.split('\t')
+  const custom =
+    delimiter === '\t' &&
+    ['ML #', 'Unit AIRCO', 'Faces S', 'Faces SE'].every((k) => rawColumns.includes(k))
+  const { data, errors } = Papa.parse(input, {
+    delimiter,
+    skipEmptyLines: 'greedy',
+    fastMode: custom || undefined,
+  })
   if (errors.length) throw new Error('表格引号不完整，请检查 CSV 或重新复制表格。')
-  return { columns: data.shift() || [], data }
+  return { columns: data.shift() || [], data, custom }
 }
 
 // A completed assessment, dated catchment or coordinate must have appeared together on one row.
@@ -320,7 +352,13 @@ function splitPair(original, combined, row) {
   })
 }
 
+function statusName(value) {
+  const name = String(value ?? '').toUpperCase()
+  return name === 'A' ? 'ACTIVE' : name === 'S' ? 'SOLD' : name
+}
+
 function sameField(key, a, b) {
+  if (key === 'status') return statusName(a) === statusName(b)
   if (key === 'city') return sameCity(a, b)
   if (key === 'pid') {
     const pid = normalizePid(a)
@@ -410,11 +448,68 @@ export function appendBatch(current, incoming, getEdits) {
   return { batch, added: listings.length - current.listings.length, updated, conflicts }
 }
 
-export function parseListings(text) {
+// Match the same search by ML #, never by row order. Only the standard
+// spreadsheet supplies a complete address. Do not infer a unit from its tokens.
+function addressLookup(batch, count) {
+  const issue = '两份表格的编号、地址或挂牌资料不一致。请从同一次搜索重新导出全部房源。'
+  if (batch.skipped || batch.duplicates || batch.invalidCounts.pid || batch.listings.length !== count)
+    throw new Error(issue)
+  const byId = new Map(batch.listings.map((r) => [r.id.toUpperCase(), r]))
+  const normalize = (value) => value.trim().replace(/\s+/g, ' ').toUpperCase()
+  return (row, street) => {
+    const id = row.id.toUpperCase()
+    const original = byId.get(id)
+    const address = normalize(original?.address || '')
+    const name = normalize(street)
+    const pos = (address + ' ').lastIndexOf(' ' + name + ' ')
+    if (!original || !name || pos < 0 || !/\b\d+[A-Z]?$/.test(address.slice(0, pos)))
+      throw new Error(issue)
+    if (
+      original.mode !== 'sale' ||
+      (row.mode !== undefined && row.mode !== 'sale') ||
+      !original.price ||
+      !original.city ||
+      !original.status ||
+      !row.status ||
+      !sameField('status', original.status, row.status) ||
+      !sameCity(original.city, row.city) ||
+      original.price !== row.price ||
+      (original.pid && !sameField('pid', original.pid, row.pid)) ||
+      ['type', 'beds', 'baths', 'yearBuilt', 'sqft'].some(
+        (k) => original[k] != null && row[k] != null && original[k] !== row[k],
+      )
+    )
+      throw new Error(issue)
+    byId.delete(id)
+    row.address = original.address
+    if (original.unit) row.unit = original.unit
+  }
+}
+
+export function parseListings(text, companion) {
   if (typeof text !== 'string' || !text.trim())
     throw new Error('请粘贴含 ML # 表头的房源表格，或选择 CSV 文件。')
-  const { columns: headers, data } = readTable(text)
-  const keys = headers.map(fileKey)
+  const table = readTable(text)
+  if (companion === undefined) return parseTable(table)
+  const other = readTable(companion)
+  if (table.custom === other.custom)
+    throw new Error('请一起选择普通 CSV 和 Real Estate Explorer 的 Custom Export 文件。')
+  const [custom, standard] = table.custom ? [table, other] : [other, table]
+  return parseTable(custom, addressLookup(parseTable(standard), custom.data.length))
+}
+
+function parseTable({ columns: headers, data, custom }, attachAddress) {
+  const flags = custom ? headers.map((h) => paragonFlags.get(h)) : null
+  const keys = headers.map((h, i) => flags?.[i]?.[0] || fileKey(h))
+  const street = headers.indexOf('Street Name')
+  if (
+    custom &&
+    (street < 0 ||
+      headers.lastIndexOf('Street Name') !== street ||
+      keys.includes('address') ||
+      keys.includes('unit'))
+  )
+    throw new Error('请使用 Real Estate Explorer 模板中的 Street Name 列，另选普通 CSV 补齐完整地址。')
   if (!keys.includes('id'))
     throw new Error('缺少 ML # 列。请连同表头一起复制，保留每套房源的 MLS 编号。')
   if (keys.filter((key) => key === 'id').length > 1)
@@ -434,6 +529,7 @@ export function parseListings(text) {
     throw new Error('请至少增加一列 Address、List Price 或其他房源字段。')
 
   const columns = new Set(keys.filter(Boolean).map(fieldFor))
+  if (attachAddress) columns.add('address')
   if (rentalFields.some((key) => keys.includes(key))) columns.add('mode')
   const warnings = []
   const invalidCounts = {}
@@ -447,13 +543,15 @@ export function parseListings(text) {
       skipped++
       continue
     }
-    const row = readRow(cells, keys, columns, invalid)
+    const row = readRow(cells, keys, columns, invalid, flags)
     if (!row || !row.id || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(row.id) || fileKey(row.id) === 'id') {
       skipped++
       continue
     }
+    if (attachAddress) attachAddress(row, cells[street])
     rows.push(row)
   }
+  if (attachAddress && skipped) throw new Error('Custom Export 含有无效行，请重新导出后配对。')
   const { listings, duplicates, conflicts, defaultedMode } = mergeRows(rows)
   if (!listings.length)
     throw new Error('没有可导入的房源。请检查 ML #、每行列数、买租类别和同一行里互相矛盾的字段。')
@@ -462,7 +560,9 @@ export function parseListings(text) {
   const invalidKeys = Object.keys(invalidCounts)
   if (invalidKeys.length)
     warnings.push('部分字段无法识别，请核实 ' + invalidKeys.map(fieldLabel).join('、') + '。')
-  const ignored = keys.filter((k) => !k).length
+  if (custom && !attachAddress)
+    warnings.push('Custom Export 只有街名。请同时选择同一批次的普通 CSV 来补齐门牌和 Unit。')
+  const ignored = keys.filter((k, i) => !k && headers[i].trim() && !(custom && i === street)).length
   if (ignored) warnings.push(ignored + ' 列不在导入范围内，已忽略。')
   if (defaultedMode)
     warnings.push(defaultedMode + ' 套未标明买租类别，按出售处理。出租请填写 mode 为 rent。')

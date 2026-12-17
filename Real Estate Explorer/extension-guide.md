@@ -1,6 +1,6 @@
 # 在 Paragon 旁使用 Real Estate Explorer
 
-适用于桌面版 Chrome 116 及以上。扩展连接这台电脑上的网页，浏览器和本机服务需要同时运行。请先用模拟资料试用。真实数据的读取、本地保存和处理权限仍须向所属机构确认。
+适用于桌面版 Chrome 116 及以上。扩展连接这台电脑上的网页，浏览器和本机服务需要同时运行。使用真实数据前请确认所属机构允许读取、本地保存和处理。
 
 ## 安装与打开
 
@@ -8,10 +8,23 @@
 2. 打开 Chrome 的 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择本项目内的 `extension` 文件夹。固定工具栏上的 Real Estate Explorer 图标。
 3. 在准备分析的 Paragon 结果页点击扩展图标。侧边栏下半部分运行本地网页，点「独立网页」可在同一 Chrome 个人资料中继续。请统一使用 `http://127.0.0.1:4173`。改用 localhost、不同端口、其他浏览器或无痕窗口会进入另一份浏览器存储。
 
+## 同时导入地址和特殊条件
+
+适用于已配置个人 `Real Estate Explorer` 模板的 Residential Attached 出售搜索。两份文件都从同一次搜索导出，期间保留相同结果和勾选范围。无需安装扩展。
+
+1. 在显示完整门牌和 Unit 的 Spreadsheet 上点 **Export → Export to CSV → All Listings**。保留 ML #、Status、City、Address、Price。核对导出总套数，第一页的行数可能更少。
+2. 回到同一批结果，点 **Export → Manage Custom Exports → Agent**。选 **Real Estate Explorer → Next**，把 Paragon Class 和 Client Class 都选为 **Residential Attached**。确认右侧有 Faces S、Faces SE、Unit AIRCO、Public Remarks 等字段。点 **Export**，Pictures To Download 选 **None**，再点 **Export**。
+3. 到[本地网页](http://127.0.0.1:4173/)点「导入房源」，同时选普通 CSV 和最新的 `.TMP.csv`，或者把两个文件一起拖入。保留下载原件即可。`.TMP.csv` 实际是 ZIP，网页会在本机读取其中唯一的 TXT、CSV 或 TSV 表格。每份文件及其解压后的表格上限均为 15 MB。
+4. 在预览中核对套数、地址和「核对字段」下的 Coverage，再点「导入并分析」。试搜「列治文公寓，100 万以内，正好两卧，至少两卫，客厅朝南或东南，带空调」。
+
+配对顺序不限。网页按 ML # 核对同一批出售房源的街名、城市、价格和状态。缺行、重号或身份冲突时请重新导出。完整地址和 Unit 来自普通表格，Unit 可能包含在 Address 中。Custom Export 只含街名，单独导入可以筛特殊条件，但不能拿街名定位楼栋。单独导入普通 CSV 时，缺失的 Exposure 和设备信息会保留为未知。
+
+个人模板用 Street Name 表示 Paragon 的 Address，用 Faces E/N/NE/NW/S/SE/SW/W 八列表示 Directional Exp-Faces。Unit AIRCO、Amenities AIRCO、Heating GEOTH、Heating HPUMP、Seller CRTSL、View OCE/WAT、Site MARIN/WATFP 各自匹配对应的数值代码。请保留原始列名和分隔符，错列的代码会标成无效。其他账号需自行配置相同模板，或用下方通用 CSV 表头。
+
 ## 导入的范围
 
 - **Analyze Results** 仅读取当前 HTTPS Paragon 页面上已经呈现的结果表，包含未勾选的行。它不会滚动加载、翻页或推断搜索总数。已呈现的行可能包括滚动区域内暂时看不到的部分，也可能只占当前搜索的一部分。请在导入前核对行数、第一条和最后一条 ML # 以及关键字段。
-- 仅支持 `paragonrels.com` 及其子域名。可识别带表头的 HTML 表格和部分 ARIA 表格，同源内嵌页也会尝试读取。跨域内嵌页、分离式表头、合并列、图标、图片和隐藏链接可能无法识别。出现多张结果表或错位时，请改用手动导入。
+- 仅支持 `paragonrels.com` 及其子域名。可识别带表头的 HTML 表格和部分 ARIA 表格，同源内嵌页也会尝试读取。支持 Paragon Spreadsheet 将表头和行分开的 jqGrid 布局，按列 ID 核对每一行。跨域内嵌页、其他分离式表头、合并列、图标、图片和隐藏链接可能无法识别。出现多张结果表或错位时，请改用手动导入。
 - **只分析勾选的房源** 时，请在有权导出的前提下自行选择相应范围，导入 UTF-8 CSV，或从表格连同表头一起复制粘贴。切换到另一标签页后，如按钮无法读取，请在新标签页重新点击扩展图标。
 
 ## 表格准备
@@ -37,7 +50,7 @@ DEMO-B,809,100 Sample Road,Richmond,Apartment/Condo,919000,,2,2,,No,Yes,Air cond
 
 扩展通过工具栏点击获得当前标签页的临时访问权限，只有再点 Analyze Results 才运行表格读取。脚本按 [字段清单](extension/columns.js) 提取文字，传给本机网页供预览。扩展未申请后台访问 Paragon、读取 Cookie 或剪贴板的权限。Chrome 的本机访问权限按主机声明，侧边栏固定连接 127.0.0.1 的 4173 端口。
 
-测试使用独立浏览器，临时扩展副本只为本机模拟的网页额外授权。已验证点击 Analyze Results、隐藏行和私密列排除、导入预览及侧边栏与网页双向同步。尚未在会员页面验证工具栏的临时授权、真实表格和导出文件，也未验证跨页覆盖范围。
+测试使用独立浏览器，临时扩展副本只为本机模拟的网页额外授权。已验证点击 Analyze Results、隐藏行和私密列排除、导入预览及侧边栏与网页双向同步。已在会员页面核对两页结果，并用真实下载文件验证本地网页导入。扩展的工具栏临时授权和 Analyze Results 在会员页面的实际执行仍需在安装扩展的 Chrome 中验证。
 
 ## 单独补充 BC Assessment
 

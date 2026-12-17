@@ -103,7 +103,8 @@ const compass = '(?:' + directionPattern.source + ')'
 const alternativeDirections = new RegExp(compass + '\\s*(?:[,，]\\s*)?(?:or|或是?)\\s*' + compass, 'i')
 const ambiguousBearing = /\b[ns][./]\s*[ew]\b|\b(?:south (?:granville|cambie)|north shore|west end)\b/i
 const unitFacing = new RegExp(
-  compass + '(?:[ -]facing (?:condo|unit|apartment|suite)\\b| exposure\\b|向(?:公寓|单位))',
+  compass +
+    '(?:[ -]facing (?:condo|unit|apartment|suite|home|residence|penthouse|corner|studio|\\d+[ -]*(?:b(?:ed(?:room)?s?)?|br|bd))\\b| exposure\\b|向(?:公寓|单位))',
   'i',
 )
 
@@ -113,7 +114,7 @@ const sentences = (text) =>
 const tentative =
   /[?？]|\b(?:maybe|may|might|could|if|possible|possibly|potential|unknown|unconfirmed|unverified|verify|confirm|pending|planned|tbc|tbd|n\s*\/\s*a|plans? for|subject to|requires? approval)\b|to be (?:confirmed|verified|installed|built)|(?:待|请|自行)(?:核实|确认)|可能|未知|不确定|预计|拟建|待安装|将安装/i
 const otherProperty =
-  /\b(?:(?:another|other|adjacent|neighbou?ring) (?:units?|homes?|suites?|propert(?:y|ies))|(?:of|for|by) (?:the )?neighbou?rs?)\b|邻居|隔壁/i
+  /\b(?:(?:another|other|adjacent|neighbou?ring) (?:units?|homes?|suites?|propert(?:y|ies))|(?:unit|home|suite|residence|apartment|condo) next door|(?:of|for|by) (?:the )?neighbou?rs?)\b|邻居|隔壁/i
 
 function parseDirections(text, codePrefix) {
   let value = normalize(text)
@@ -292,13 +293,13 @@ function coolingClaim(text) {
   const before = text.slice(0, equipment.index).trim()
   const after = text.slice(equipment.index + equipment[0].length).trim()
   if (
-    /^(?:restrictions?|fees?|surcharges?|rules?|permitted|allowed|required|needed|限制|费用)/i.test(
+    /^(?:restrictions?|fees?|surcharges?|rules?|permitted|allowed|required|needed|vents?\b|ducts?\b|outlets?\b|限制|费用)/i.test(
       after,
     )
   )
     return
   if (
-    /\b(?:no|without|lacks?|does not have|doesn['’]t have|is not|isn['’]t)(?: in[- ](?:suite|unit))?$|(?:无|没有|不含|不带|未|不能|无法)(?:配备|配有|安装|装|提供)?$/i.test(
+    /\bnon-?$|\b(?:no|without|lacks?|does not have|doesn['’]t have|is not|isn['’]t)(?: in[- ](?:suite|unit))?$|(?:无|没有|不含|不带|未|不能|无法)(?:配备|配有|安装|装|提供)?$/i.test(
       before,
     ) ||
     /^(?:(?:is |was )?not (?:yet )?(?:installed|included|provided)|(?:未|没有)(?:安装|配备)|[:：=]\s*(?:n|no|none|false|0|否|无|没有)$)/i.test(
@@ -326,7 +327,7 @@ function coolingClaim(text) {
   )
     return 'yes'
   if (
-    /air[- ]conditioned (?:unit|home|suite|condo|apartment)\b|(?:户内|室内|屋内|全屋|套内).{0,8}(?:空调|冷气|制冷)/i.test(
+    /air[- ]conditioned (?:\d+[ -]?(?:bed(?:room)?s?|br)[, ]+(?:\d+[ -]?baths? )?)?(?:corner(?:-end)? )?(?:unit|home|suite|condo|apartment|residence)\b|(?:户内|室内|屋内|全屋|套内).{0,8}(?:空调|冷气|制冷)/i.test(
       text,
     )
   )
@@ -342,7 +343,8 @@ const criteria = {
   },
   ocean: {
     label: '海景',
-    clue: /\bBI[48]\b|ocean|sea[ -]view|views? of (?:the )?sea\b|water|river|lake|海景|水景|河景|湖景/i,
+    clue: /\bBI[48]\b|\bocean\b|\b(?:sea|water(?:front)?|river|lake)[ -]views?\b|views? of (?:the )?(?:sea|water|river|lake)\b|海景|水景|河景|湖景/i,
+    viewClue: /\b(?:water|waterfront|river|lake)\b/i,
     next: '请核实海景范围和观看位置，确认客户是否接受局部海景。',
     claim(text) {
       const view = text.match(/\b(?:ocean|sea)[ -]views?\b|views? of (?:the )?(?:ocean|sea)\b|海景/i)
@@ -372,7 +374,7 @@ const criteria = {
   },
   foreclosure: {
     label: '法拍房',
-    clue: /\bAB4\b|foreclos|court|法拍|法院/i,
+    clue: /\bAB4\b|foreclos|\bcourt[- ](?:order(?:ed)?|sale|approv\w*|mandated)\b|(?:order(?:ed)?|sold|approv\w*) by (?:the )?court\b|法拍|法院/i,
     next: '请核实交易性质。法院下令出售也可能有其他原因。',
     claim(text) {
       if (/\b(?:not|no|non)[ -]+(?:a )?foreclosure\b|非法拍房|不是法拍/i.test(text)) return 'no'
@@ -432,7 +434,9 @@ function checkFeature(listing, key) {
     ['Public Remarks', listing.remarks],
   ]) {
     if (!raw) continue
-    const hits = sentences(raw).filter((sentence) => rule.clue.test(sentence))
+    const hits = sentences(raw).filter(
+      (sentence) => rule.clue.test(sentence) || (name === 'View' && rule.viewClue?.test(sentence)),
+    )
     if (!hits.length) continue
     evidence.push([name, hits.join('。')])
     if (name === 'Public Remarks' && rule.claim) {

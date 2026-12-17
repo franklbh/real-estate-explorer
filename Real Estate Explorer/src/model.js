@@ -176,10 +176,18 @@ export function scorePrepared(item, f, manual) {
       if (val) override[key] = val
     }
   const result = evaluate(item, f, override)
-  const priority = result.checks.filter(
-    (c) => c.status === 'yes' && f.preferences.includes(c.key),
-  ).length
-  return { ...item, override, priority, gap: result.comparison.gap, ...result }
+  let priority = 0,
+    confirmed = 0,
+    leads = 0
+  for (const check of result.checks) {
+    if (f.preferences.includes(check.key)) {
+      if (check.status === 'yes') priority++
+    } else if (result.group === 'review' && Object.hasOwn(special, check.key)) {
+      if (check.status === 'yes') confirmed++
+      else if (check.hasLead) leads++
+    }
+  }
+  return { ...item, override, priority, confirmed, leads, gap: result.comparison.gap, ...result }
 }
 
 export function scoreRow(raw, s, geo) {
@@ -232,7 +240,12 @@ export function sorted(rows, sort) {
     if (sort === 'up') return (a.price || Infinity) - (b.price || Infinity)
     if (sort === 'down') return (b.price || 0) - (a.price || 0)
     if (sort === 'gap') return (b.gap ?? -Infinity) - (a.gap ?? -Infinity)
-    return order[a.group] - order[b.group] || b.priority - a.priority
+    return (
+      order[a.group] - order[b.group] ||
+      b.priority - a.priority ||
+      b.confirmed - a.confirmed ||
+      b.leads - a.leads
+    )
   })
 }
 export const isCandidate = (r) => r.group === 'match' || r.group === 'review'

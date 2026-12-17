@@ -8,6 +8,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { readVisibleResults } from '../extension/capture.js'
 import { pageColumns } from '../extension/columns.js'
 import { parseListings } from '../src/import.js'
+import { checkAlignment, checkSpreadsheet, spreadsheet } from '../tests/capture.mjs'
 
 const origin = 'https://mock.paragonrels.com'
 const url = 'http://127.0.0.1:4173/'
@@ -42,7 +43,11 @@ try {
   await chrome.route('**/*', (route) => {
     const address = route.request().url()
     if (address.startsWith(url) || address.startsWith('chrome-extension:')) return route.continue()
-    if (address === origin + '/demo') return route.fulfill({ contentType: 'text/html', body: fixture })
+    const html = (body) => route.fulfill({ contentType: 'text/html', body })
+    if (address === origin + '/demo') return html(fixture)
+    if (address === origin + '/workspace')
+      return html('<iframe id="ifSpreadsheet" src="/sheet"></iframe>')
+    if (address === origin + '/sheet') return html(spreadsheet)
     return route.abort()
   })
   const sw = chrome.serviceWorkers()[0] || (await chrome.waitForEvent('serviceworker'))
@@ -88,6 +93,13 @@ try {
   await other.locator('.heart').first().click()
   await app.locator('.heart[aria-pressed="true"]').waitFor()
 
+  const sheet = await checkSpreadsheet(table, capture)
+  await panel.evaluate(() => document.querySelector('#analyze').click())
+  await panel.waitForSelector('#analyze:enabled')
+  assert.match(await panel.locator('#status').innerText(), /已读取当前表格 2 行/)
+  assert.equal(await app.locator('dialog textarea').inputValue(), sheet.text)
+  await checkAlignment(table, capture)
+
   await table.setContent(fixture + fixture)
   assert.match((await capture()).error, /多个结果表/)
   await table.setContent(fixture.replace('<th>Address', '<th colspan="2">Address'))
@@ -105,7 +117,7 @@ try {
   assert.match((await capture()).error, /错位/)
   assert.deepEqual(errors, [])
   console.log(
-    'PASS · unpacked extension, 320px side panel, synthetic Paragon HTML & ARIA grids, Analyze, field allowlist, two-way browser sync',
+    'PASS · unpacked extension, 320px side panel, synthetic Paragon nested jqGrid, HTML & ARIA grids, Analyze, field allowlist, two-way browser sync',
   )
 } finally {
   await chrome?.close()
