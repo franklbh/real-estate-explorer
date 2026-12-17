@@ -1,19 +1,103 @@
 # Real Estate Explorer
 
-给大温 Realtor 使用的本地房源筛选工具。先在 Paragon 圈定候选，再用 Web App 或 Chrome 侧边栏核对朝向、学区、空调、评估价和开发潜力等条件。
+**给大温 Realtor 用的本地房源筛选工具。** 在 Paragon 找出一批在售或出租的房源，导入后，用中文或英文告诉 Agent 客户的要求。先看哪些房源符合，再看剩下的每套还差哪一项资料、值得去哪儿查。
 
-## 本地运行
+[快速启动](#快速启动) · [详细使用手册](Real%20Estate%20Explorer/README.md) · [从 Paragon 导入](Real%20Estate%20Explorer/README.md#从-paragon-导入) · [Chrome 侧边栏](Real%20Estate%20Explorer/extension-guide.md) · [地图覆盖范围](Real%20Estate%20Explorer/geo-guide.md)
 
-使用 Node.js 22.12 或更高版本。在 Mac 上可双击 [启动 Real Estate Explorer.command](Real%20Estate%20Explorer/启动%20Real%20Estate%20Explorer.command)，也可以从 Repo 根目录运行以下命令。
+> 客户想在 Richmond 买一套 100 万以内的两房公寓。客厅要朝南或东南，屋里还要有空调。
+
+有的挂牌只在 Exposure 填了 South，有的在 Public Remarks 写了客厅朝向。还有的只写了 Heat Pump，需要确认这套 Unit 能不能制冷。Real Estate Explorer 把这些信息放在同一套房的「匹配依据」里，方便你决定先查哪几套。
+
+![Real Estate Explorer 示例界面，左侧是 Agent 和筛选条件，右侧是 Richmond 的 11 套候选](Real%20Estate%20Explorer/docs/workspace.png)
+
+*上图来自内置 Demo。27 套虚构房源中，6 套已符合，5 套待核实。地址和配图仅供体验。*
+
+## 快速启动
+
+### 已经有项目文件
+
+1. 准备好 [Node.js](https://nodejs.org/) 和 npm。推荐 Node.js 24 LTS，也可用 22.12 以上的兼容版本。
+2. Mac 用户在 Finder 进入 `Real Estate Explorer` 文件夹，双击 [启动 Real Estate Explorer.command](Real%20Estate%20Explorer/启动%20Real%20Estate%20Explorer.command)。首次构建可能需要联网安装依赖。保留启动服务的 Terminal 窗口。
+3. 打开 **[本地网页](http://127.0.0.1:4173/)**。网页地址指向你自己的电脑，服务启动后才能访问。第一次使用就能试 Demo，无需 Paragon、Extension 或 API Key。
+4. 使用完毕，在运行服务的 Terminal 按 `Control + C`。下次重新双击启动器即可。
+
+### 第一次从 GitHub 安装
+
+已安装 Git、Node.js 和 npm 时，在 Terminal 逐行运行。也可以在 GitHub 点「Code → Download ZIP」。下载后解压，在 Terminal 进入内层 `Real Estate Explorer` 文件夹，从 `npm ci` 开始。
 
 ```sh
-cd "Real Estate Explorer"
+git clone https://github.com/franklbh/real-estate-explorer.git
+cd "real-estate-explorer/Real Estate Explorer"
 npm ci
-npm run dev
+npm run build
+npm start
 ```
 
-打开 [本地网页](http://127.0.0.1:4173/)，默认加载虚构示例。使用真实数据前请确认读取、保存和处理权限。房源表格与个人资料应留在本机。
+打开 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)。以后在同一文件夹运行 `npm start`。修改代码或更新版本后，先重新 `npm run build`。开发时可以用 `npm run dev`，两种启动方式共用端口 4173，同一时间只开一个。
 
-- [使用说明与测试](Real%20Estate%20Explorer/README.md)
-- [Chrome Extension 安装和导入](Real%20Estate%20Explorer/extension-guide.md)
-- [地图覆盖范围和数据来源](Real%20Estate%20Explorer/geo-guide.md)
+## 第一次打开，先试这三件事
+
+| 想知道什么 | 在网页上怎么做 | 在原始 Demo 里会看到什么 |
+| --- | --- | --- |
+| 为什么这套还需要查？ | 选「快捷搜索 → Richmond 公寓」，切到「待核实」，打开推荐排序第一套 `1108 · 3711 Harbour Way` | Exposure 是南向，只有 Heat Pump 线索。需要确认户内制冷。 |
+| 哪些房源刚好超预算？ | 选「新搜索」，输入下方的白石需求，再问「其他的房子呢？」 | 4 套白石独立屋中，2 套需要查建造年份，另外 2 套超预算。点「筛选明细」可逐套看。 |
+| 哪些房子的挂牌价低于估值 15%？ | 点「核实工具 → 估值」，范围改成「整批」，输入 `15`，评估年选「按每套资料」 | 27 套里有 17 套能比较，14 套达标。试算不会改动刚才的搜索。 |
+
+可以复制这段白石需求发给 Agent。
+
+> 帮我找一套在白石的独立屋，预算是两百五十万以内，要求 Semiahmoo 学区，房子必须是在一九九零年到二零一零年之间建成的。
+
+接着发「预算改成 270 万，其他条件不变」，点「比较」。候选从 2 套增加到 3 套，能看到具体加进来的是哪一套。详见 [White Rock 操作示例](Real%20Estate%20Explorer/README.md#跟着做一次白石搜索)。
+
+**已经导入过自己的房源？** 「快捷搜索」只换条件，会继续筛你当前这批房源。想重新体验原始 Demo，可以另开一个浏览器 Profile，避免清掉现有工作。
+
+## 日常能帮你做什么
+
+| 客户的要求 | Explorer 能帮到哪一步 | Realtor 最后要查什么 |
+| --- | --- | --- |
+| 价格、地区、房型、几房几卫、面积、年份 | 组合多个条件，区分出售和出租，支持范围和精确房数 | 核对挂牌状态、CAD 总价或月租、室内面积和建造年份 |
+| Condo 客厅朝南，或独立屋后院朝东 | 综合 Exposure、公开描述、后院资料和手动测向结果，标出来源与冲突 | 核对同一套 Unit 的 Floor Plan 或地块图，确认北向 |
+| 在指定学校的 Catchment | 匹配已核实的学校，部分地区可用本地地图查中小学线索 | 按完整地址和学年查 School Locator，尤其是边界附近 |
+| 必须有户内 A/C | 汇总设备、设施、供暖和公开描述，找出值得跟进的 Heat Pump、Geothermal 等线索 | 确认 Unit 已安装且能制冷，区分大堂空调和预留线路 |
+| 挂牌价至少低于 BC Assessment 15% | 按 ML # 或 PID 补充评估表，计算差额、差幅和达标价格上限 | 确认同一物业、评估总额和年份 |
+| 海景、私人码头、Foreclosure | 查挂牌标签和原文，把明确描述和间接线索分开 | 核实景观、码头使用权、交易文件与出售性质 |
+| Burnaby 独立屋有开发潜力 | 查看 Zoning、OCP 和 R1 地块面积提示 | 查地界、交通区、现行条例与市府审批条件 |
+| 客户改了预算或地区 | 调整现有条件，比较新增、退出和状态变化，保存收藏并导出 CSV | 若新范围超出原始搜索，回 Paragon 补齐房源 |
+
+可以在导入的批次里筛 Richmond、White Rock、Surrey、Burnaby、Vancouver、North Vancouver、West Vancouver、Delta、Tsawwassen、Langley、Coquitlam 等地区。**本地学区图只覆盖部分区域。** [地图说明](Real%20Estate%20Explorer/geo-guide.md) 列出各地覆盖范围、数据日期和官方查询入口。
+
+## 怎样用自己的 Paragon 房源
+
+**先在 Paragon 粗筛，再在本地细查。** 例如先选 Active、Richmond、Apartment/Condo 和预算。很多挂牌的 Exposure 或设备栏会留空，太早要求这些字段有值，可能漏掉在公开描述里写明条件的房子。
+
+| 你手头有什么 | 建议的入口 |
+| --- | --- |
+| 同一批公寓出售结果，有个人 Custom Export 模板 | 同时导入普通 Spreadsheet CSV 和 Custom Export 下载原件。前者保留完整地址和 Unit，后者补朝向、设备和公开原文。[双文件步骤](Real%20Estate%20Explorer/README.md#从-paragon-导入) |
+| 只有一个表格，或想先练手 | 在「导入房源」选 UTF-8 CSV、TSV，或连表头一起粘贴。[复制 4 套练习数据](Real%20Estate%20Explorer/README.md#用四套房练习导入) |
+| 正在 Chrome 查看 Paragon | 可选装 [Chrome Extension](Real%20Estate%20Explorer/extension-guide.md)，点 Analyze Results 预览页面已加载的行。包括未勾选行，跨页结果要另行补齐。 |
+| 已经有评估总额和年份 | 在「本地批次 → 补充 BC Assessment」匹配到现有房源。[评估表示例](Real%20Estate%20Explorer/README.md#估值和评估表) |
+
+导入前核对总套数、首末 ML #、跳过行和「核对字段」的覆盖情况。导入后，把客户要求发给 Agent 或点「筛选」，再核对左侧条件。
+
+- **全部候选 = 已符合 + 待核实**。推荐排序先显示已符合，再优先列出已有部分证据的候选。
+- **暂无资料** 可以单独点开。没有足够线索时，仍然能找回这些房源。
+- **不符合** 包含已知违反必需条件的房源。打开「筛选明细」可按原因检查。
+- **已符合** 表示按现有资料满足条件。例如仅有 Exposure 也能入选，详情会标明尚未交叉验证。重要条件建议在安排看房前复核。
+
+## 使用范围和数据安全
+
+- Agent 在本机按中英文规则理解要求。请核对「筛选条件」。目前没有接入云端模型或实时 MLS，不会替你登录、翻页、读取附件或自动向客户发送结果。
+- 搜索、调整和比较都基于当前批次。导入后挂牌价格和状态不会自动更新。已用一批真实 Residential Attached 出售公寓验证双文件导入和本地筛选。其他报表、出租和独立屋请先用少量记录核对。
+- 本机服务只监听 `127.0.0.1`。房源、收藏、核实和历史保存在当前浏览器 Profile。网页和侧边栏要用同一 Chrome Profile 和相同网址。
+- 使用前请确认有权导出、保存和处理这些资料。只导入需要的字段。请勿把真实房源表、登录信息、客户资料或内部备注提交到 GitHub。
+- 「导出」含当前分组的核实摘要和内部备注，分享前请先检查。另行保留原始文件。替换批次或清除本地数据会删除原批次相关记录。
+
+## 继续阅读
+
+| 文档 | 适合什么时候看 |
+| --- | --- |
+| [完整操作手册](Real%20Estate%20Explorer/README.md) | 从 7 组 Demo、Agent 追问到人工核实、收藏和导出 |
+| [Paragon 与 Extension 指南](Real%20Estate%20Explorer/extension-guide.md) | 安装侧边栏，检查字段、文件配对和表格读取限制 |
+| [地图与测向指南](Real%20Estate%20Explorer/geo-guide.md) | 查 School Locator、市府规划、门牌覆盖和图纸测向方法 |
+| [常见问题](Real%20Estate%20Explorer/README.md#常见问题) | 打不开网页、数据不见了、导入数不对、结果太少 |
+| [本地开发与测试](Real%20Estate%20Explorer/README.md#本地开发与测试) | 运行开发服务、测试规则、Web App 和 Extension |
