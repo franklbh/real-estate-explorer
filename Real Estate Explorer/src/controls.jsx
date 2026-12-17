@@ -616,6 +616,7 @@ export function ColumnCoverage({ batch }) {
 }
 
 export function Importer({ incoming, onLoad, current, facts }) {
+  const feedback = useRef(null)
   const [text, set] = useState(incoming?.text || '')
   const [input, preview] = useState(incoming)
   const [error, fail] = useState('')
@@ -635,6 +636,12 @@ export function Importer({ incoming, onLoad, current, facts }) {
       : { batch: parsed }
   }, [current, append, parsed, facts])
   const message = error || parsed?.error
+  useEffect(() => {
+    if (!input && !error) return
+    // The panel may open straight into a preview. Wait for the dialog to be visible.
+    const frame = requestAnimationFrame(() => feedback.current?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [input, error])
   return (
     <>
       <div className="mbody">
@@ -660,52 +667,54 @@ export function Importer({ incoming, onLoad, current, facts }) {
             下载空白模板
           </button>
         </TableInput>
-        {message && (
-          <p className="warning" role="alert">
-            {input?.companion && <>{input.name} · </>}
-            {message}
-          </p>
-        )}
-        {current && (
-          <>
-            <label className="row">
-              <input type="checkbox" checked={append} onChange={(e) => merge(e.target.checked)} />
-              追加到现有批次，补齐同一挂牌的空白字段
-            </label>
-            {!append && <p className="warning">替换将清除原批次、收藏、核实记录与搜索历史。</p>}
-          </>
-        )}
-        {result && (
-          <div className="import-preview">
-            <b>{parsed.name}</b>
-            {input.companion && <p>两份表格的 ML # 已逐套核对，完整地址来自普通 CSV。</p>}
-            <p>
-              共 {parsed.total} 行 · {parsed.listings.length} 套独立房源 · 重复 {parsed.duplicates} 行 ·
-              跳过 {parsed.skipped} 行
+        <div ref={feedback}>
+          {message && (
+            <p className="warning" role="alert">
+              {input?.companion && <>{input.name} · </>}
+              {message}
             </p>
-            <p>
-              首条 {parsed.listings[0].id} · 末条 {parsed.listings.at(-1).id}
-            </p>
-            {parsed.listings.slice(0, 3).map((r) => (
-              <p key={r.id}>
-                {r.id}　{r.address}　{r.city}
+          )}
+          {current && (
+            <>
+              <label className="row">
+                <input type="checkbox" checked={append} onChange={(e) => merge(e.target.checked)} />
+                追加到现有批次，补齐同一挂牌的空白字段
+              </label>
+              {!append && <p className="warning">替换将清除原批次、收藏、核实记录与搜索历史。</p>}
+            </>
+          )}
+          {result && (
+            <div className="import-preview">
+              <b>{parsed.name}</b>
+              {input.companion && <p>两份表格的 ML # 已逐套核对，完整地址来自普通 CSV。</p>}
+              <p>
+                共 {parsed.total} 行 · {parsed.listings.length} 套独立房源 · 重复 {parsed.duplicates} 行
+                · 跳过 {parsed.skipped} 行
               </p>
-            ))}
-            <ColumnCoverage batch={parsed} />
-            {parsed.warnings.map((w) => (
-              <p key={w} className="warning">
-                {w}
+              <p>
+                首条 {parsed.listings[0].id} · 末条 {parsed.listings.at(-1).id}
               </p>
-            ))}
-            {current && append && (
-              <p role="status">
-                新增 {result.added} 套 · 补齐 {result.updated} 套 · 冲突 {result.conflicts} 套。合并后共{' '}
-                {result.batch.listings.length} 套，冲突保留原记录。
-              </p>
-            )}
-            <p>只检查这次读到的房源，其他页需另行追加。</p>
-          </div>
-        )}
+              {parsed.listings.slice(0, 3).map((r) => (
+                <p key={r.id}>
+                  {r.id}　{r.address}　{r.city}
+                </p>
+              ))}
+              <ColumnCoverage batch={parsed} />
+              {parsed.warnings.map((w) => (
+                <p key={w} className="warning">
+                  {w}
+                </p>
+              ))}
+              {current && append && (
+                <p role="status">
+                  新增 {result.added} 套 · 补齐 {result.updated} 套 · 冲突 {result.conflicts}{' '}
+                  套。合并后共 {result.batch.listings.length} 套，冲突保留原记录。
+                </p>
+              )}
+              <p>只检查这次读到的房源，其他页需另行追加。</p>
+            </div>
+          )}
+        </div>
       </div>
       <div className="mfoot">
         <small>保存在此浏览器</small>

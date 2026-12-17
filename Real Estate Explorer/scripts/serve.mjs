@@ -25,7 +25,7 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'no-cache',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'self' chrome-extension:; form-action 'none'",
+        "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'self'; form-action 'none'",
     })
     res.end(req.method === 'HEAD' ? null : data)
   } catch {

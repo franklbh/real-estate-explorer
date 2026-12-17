@@ -1,6 +1,6 @@
 # Real Estate Explorer 使用手册
 
-[返回项目主页](../README.md) · [打开本地网页](http://127.0.0.1:4173/) · [Paragon 和 Extension 说明](extension-guide.md) · [本地地图与来源](geo-guide.md)
+[返回项目主页](../README.md) · [Mac 安装与更新](extension-guide.md#安装与打开) · [Paragon 和 Extension 说明](extension-guide.md) · [本地地图与来源](geo-guide.md)
 
 Real Estate Explorer 给大温 Realtor 用。一个客户提出需求，你先在 Paragon 圈出大致范围，再把结果导进来。Agent 会把要求拆成可以检查的条件，逐套列出已符合的部分、缺的资料和冲突的证据。核实一套，结果就会跟着更新。
 
@@ -23,24 +23,19 @@ Real Estate Explorer 给大温 Realtor 用。一个客户提出需求，你先�
 
 ## 启动与停止
 
-### Mac 日常使用
+### Mac 和 Chrome
 
-1. 安装 [Node.js](https://nodejs.org/) 与 npm，建议 Node.js 24 LTS 或 22.12 以上的兼容版本。可在 Terminal 用 `node -v` 和 `npm -v` 检查。
-2. 在 Finder 打开本文件所在的文件夹，双击 [启动 Real Estate Explorer.command](启动%20Real%20Estate%20Explorer.command)。首次缺少构建文件时，启动器会构建网页。若还没有依赖，会先运行 `npm ci`，需要网络。
-3. 等 Chrome 或默认浏览器打开 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)。若本机服务已经启动，双击会直接打开网页。
-4. 保留运行服务的 Terminal。关掉网页标签后可以重新打开同一地址。想停止服务，在启动服务的窗口按 `Control + C`。
+请使用 Chrome 116 或更新版本。拿到维护者打包的 **Real Estate Explorer - Mac.zip** 后，安装一次就可以直接在 Chrome 里使用，无需 GitHub、Terminal 或本地服务。
 
-### 从 Terminal 启动
+1. 双击 ZIP 解压。可以先打开 `Mac 安装指南.html`。在 Finder 把指南旁的 `Real Estate Explorer` 文件夹移到「文稿」（Documents）。
+2. 在常用的 Chrome 个人资料（Profile）里打开 `chrome://extensions`，开启「开发者模式」（Developer mode），点「加载已解压的扩展程序」（Load unpacked）。选中刚移到「文稿」的文件夹。里面应该有 `manifest.json`、`panel.html` 和 `index.html`。
+3. 点工具栏上的拼图，再点 Real Estate Explorer 旁的图钉。以后点紫色小房子就能打开侧边栏。点「打开大窗口」可按下面截图操作，使用结束直接关闭即可。
 
-还没有下载项目时，先看 [主页安装步骤](../README.md#快速启动)。下列命令都在**本文件所在的文件夹**运行，应当能看到 `package.json`、`src` 和 `extension`。
+**请保留安装文件夹和插件。** 更新时用新版文件夹原名原位替换旧版，再到 `chrome://extensions` 点「重新加载」。移除插件可能会丢失本地记录。详见[安装和更新说明](extension-guide.md#安装与打开)。
 
-```sh
-npm ci
-npm run build
-npm start
-```
+### 以前用过网页版
 
-以后只需 `npm start`。更新代码后请先停止旧服务，依赖有更新时重新 `npm ci`，再运行 `npm run build` 和 `npm start`。启动器会复用已有的 `dist`，所以源码变了并不会自动更新预览。
+旧版[本地网页](http://127.0.0.1:4173/)和插件各自保存数据。插件首次打开会看到 27 套示例。请用原始文件重新导入房源。旧版的收藏、核实、备注和搜索历史不会自动带过来。需要查看旧记录时，请用原来的浏览器和网址，按[网页版启动步骤](#网页版)打开。
 
 ## 认识界面
 
@@ -242,7 +237,7 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 
 ### 第三步，导入并检查预览
 
-1. 打开 [本地网页](http://127.0.0.1:4173/)，点「导入房源」。**同时选择两份文件**，或把它们一起拖进去，顺序不限。只有普通表格时单独选一个文件即可。
+1. 在插件侧边栏点「打开大窗口 → 导入房源」。**同时选择两份文件**，或把它们一起拖进去，顺序不限。只有普通表格时单独选一个文件即可。网页版也可以点「导入房源」。
 2. 配对成功会提示已逐套核对 ML #。系统按编号配对，核实街名、城市、价格、状态等信息。两份表排序不同也可以。缺行、重号、街名或挂牌信息冲突时，请从同一次搜索重新导出。
 3. 对照 Paragon 的总数、独立房源数、重复和跳过行数。检查首条和末条 ML #，抽看预览里的完整地址。若 Unit 是单独一列，在「核对字段」查 Unit 覆盖率，并和原表对照。
 4. 展开「核对字段」。**无此列**说明报表没给这个字段。**有列但填得少**说明只有部分房源有有效值。格式有误的格子需要回源核查。特别留意 Exposure、Features、Public Remarks、Year Built 和 PID。
@@ -296,12 +291,12 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 
 ## Chrome 侧边栏
 
-已经习惯在 Paragon 网页上找房时，可以选择安装桌面 Chrome 116+ 的 Extension。使用文件导入无需安装。
+先按[安装步骤](#启动与停止)固定插件图标。**Analyze Results** 在侧边栏顶部，适合快速看当前结果表里有哪些可用线索。
 
-1. 启动本地网页。在 Chrome 地址栏输入 `chrome://extensions`，打开「开发者模式」。
-2. 点「加载已解压的扩展程序」，选择本项目内的 [extension 文件夹](extension/)，固定 Real Estate Explorer 图标。
-3. 在同一个 Chrome Profile 打开 HTTPS Paragon 结果表，点工具栏图标，再点 **Analyze Results**。检查预览，确认后导入。点「独立网页」可继续在大窗口使用。
-4. 切换到另一个标签页后若无法读取，在新标签页重新点扩展图标。更新扩展文件后，到扩展管理页点一次重新加载。
+1. 照常登录 Paragon，搜索并打开 Spreadsheet。在这个 HTTPS 结果页点紫色小房子，再点 **Analyze Results**。
+2. 在侧边栏核对预览中的套数、首末 ML #、地址和「核对字段」。首次导入点「导入并分析」。已有批次时，先确认要[追加还是替换](#追加与替换)。
+3. 点「Agent」输入需求，或在确认导入后点「打开大窗口」继续。两个界面共享已保存的数据，未确认的预览要在原来的窗口完成。
+4. 换了 Paragon 标签页时，回到要读取的结果页再点一次插件图标。想查全部结果或补齐设备、朝向等字段，请看[从 Paragon 导入](#从-paragon-导入)。
 
 **读取范围** 仅限 `paragonrels.com` 及其子域名当前已呈现的结果行，包含未勾选的房源。可能包含滚动区域里暂时看不到的行，也可能少于全部搜索结果。它不会自动翻页、滚动加载、打开附件或替你登录。多张表、复杂表头、跨域内嵌页或列错位时改用文件导入。
 
@@ -479,9 +474,9 @@ CSV 中包含编号、地址、交易和价格、基础资料、估值，以及 
 
 | 内容 | 保存位置与注意事项 |
 | --- | --- |
-| 当前批次、条件、收藏、备注和人工核实 | 保存在本机当前浏览器 Profile 的 IndexedDB。关闭网页或停止服务后，一般仍可在同一 Profile、同一网址继续。 |
-| 本地服务与 Chrome 侧边栏 | 服务只监听 `127.0.0.1`。统一使用 `http://127.0.0.1:4173/`。生产服务只接受这个地址，改用 localhost 可能打不开。切换浏览器、Profile 或无痕窗口时，本地记录不会跟过去。 |
-| 多窗口同时使用 | 同一份记录会同步。如果另一窗口先保存了，过期修改会被拒绝，请看最新资料再重试。切换批次会关闭其他窗口未提交的预览。 |
+| 当前批次、条件、收藏、备注和人工核实 | 保存在本机当前 Chrome Profile 的 IndexedDB。插件的侧边栏和「打开大窗口」使用同一个插件 ID，共享已保存的记录。换电脑、Profile 或插件 ID 后，原记录不会跟过去。 |
+| 单独运行的网页版 | 本地服务只监听 `127.0.0.1`。请使用 `http://127.0.0.1:4173/`。网页版和插件的存储彼此独立。 |
+| 多窗口同时使用 | 同一份记录通过 BroadcastChannel 通知其他窗口更新。如果另一窗口先保存了，过期修改会被拒绝，请看最新资料再重试。切换批次会关闭其他窗口未提交的预览。 |
 | 图纸和地图 | 测向图片在本机打开，原图不保存。地图使用本地快照。主动打开 School Locator、市府页面或 Floor Plan 链接时，浏览器会访问对应网站。 |
 | 清除或重置 | 顶部「本地批次 / 示例数据 → 清除本地数据 → 确认清除」会删掉当前批次、历史、收藏和核实结果，恢复原始 Demo。操作无法撤销。已下载的文件要另行管理。 |
 
@@ -491,10 +486,12 @@ CSV 中包含编号、地址、交易和价格、基础资料、估值，以及 
 
 | 遇到的问题 | 先这样检查 |
 | --- | --- |
-| 点 GitHub 上的本地网页打不开 | 链接指向自己的电脑。先运行启动器或 `npm start`，保持 Terminal 打开。若找不到依赖或构建文件，按[启动步骤](#启动与停止)重建。 |
+| Chrome 提示无法加载插件 | 用 [Mac 安装包](extension-guide.md#安装与打开)解压出的内层文件夹，确认能直接看到 `manifest.json` 和 `panel.html`。从 GitHub 下载的源码要先[打包](#本地开发与测试)。 |
+| 在大窗口找不到 Analyze Results | 回到 Paragon 表格所在标签页，点 Chrome 工具栏上的插件图标，在侧边栏操作。大窗口可直接导入文件。 |
+| 插件更新后还是旧版 | 先确认文件夹在原位置，再到 `chrome://extensions` 点对应卡片上的「重新加载」。关闭旧窗口，重新点插件图标。 |
+| 点本地网页打不开 | 插件可以直接用。另需旧网页版时，在本机运行[网页版启动器](#网页版)或 `npm start`，保持 Terminal 打开。 |
 | 提示端口 4173 已使用 | 先试打开本地网页。已有 Explorer 在运行时，直接复用。切换 dev 与正式预览时，先在原 Terminal 停止自己的旧服务。 |
-| 更新后网页还是旧样子 | 停止旧服务，更新依赖并重新构建，再启动。扩展也要在 `chrome://extensions` 重新加载。 |
-| 昨天导入过，今天又是 27 套示例 | 先检查地址、浏览器和 Profile。浏览器清除网站数据或无痕窗口关闭后可能丢失本地记录。请勿为了找回旧批次点「清除本地数据」。 |
+| 昨天导入过，今天又是 27 套示例 | 检查是否用回同一插件、同一 Profile，或原先的网页版。移除插件、清除网站数据或关闭无痕窗口后可能丢失本地记录。请勿为了找回旧批次点「清除本地数据」。 |
 | 我想找一套已知 ML # | 在「核实工具」把范围改成「整批」，搜索 ML #。若仍找不到，查原始导出和预览的跳过行。 |
 | Paragon 有几百套，网页套数很少 | 对比 Paragon 总数、导入独立套数、「已分析」总数和当前分组。区分只读了当前页、漏导、条件排除，以及卡片只显示前 36 套。 |
 | 选两份文件提示不一致 | 检查是否一份普通 CSV 加一份同批 Custom Export。两份普通 CSV 或前后两页应该分别导入和追加。重新核对 Class、范围和原始表头。 |
@@ -503,31 +500,43 @@ CSV 中包含编号、地址、交易和价格、基础资料、估值，以及 
 | 结果只有一套或 0 套 | 先看「待核实」「暂无资料」和「筛选明细」，确认是数据缺失还是明确不符。可以把可商量的特殊条件改成偏好，再比较结果。 |
 | 查不到学区或 Floor Plan | 检查门牌和地图覆盖。去官方 School Locator，或自己打开 My Condo Plans、照片及 Associated Documents。没有足够证据时保留未知。 |
 | 估值工具显示 0 套可比较 | 检查范围、交易、挂牌价、评估年和 Actual Total。普通挂牌表可能不含评估资料，需要[单独补表](#估值和评估表)。 |
-| 侧边栏没有读到表格 | 检查本地服务、Chrome Profile、当前 Paragon 标签页和表头。重新点击扩展图标。仍不匹配时使用 CSV。 |
+| 侧边栏没有读到表格 | 核对当前标签页是 HTTPS Paragon 结果表，并看得到列名和房源行。重新点插件图标，再点 Analyze Results。仍不匹配时使用 CSV。 |
 
 ## 本地开发与测试
 
-在本文件夹运行命令。日常开发使用 Vite，保存源文件后网页自动更新。
+以下步骤供维护者使用。安装 [Node.js](https://nodejs.org/) 24 LTS 或 22.12 以上的兼容版本及 npm。从[项目主页](../README.md#快速启动)获取源码，在含有 `package.json` 的本文件夹执行命令。
+
+### 打包 Chrome 插件
 
 ```sh
 npm ci
-npm run dev
+npm run build:extension
 ```
 
-要测试生产构建，请先关闭 dev，再执行以下命令。
+- **发给使用者**　`release/Real Estate Explorer - Mac.zip` 包含插件文件夹和可离线打开的 `Mac 安装指南.html`。仅发送此 ZIP。GitHub 的 Download ZIP 是源码。
+- **在本机测试**　用 Chrome 的 Load unpacked 选择 `release/Real Estate Explorer/`。源码目录 `extension/` 不包含构建后的页面。无需启动网页版。
+- **更新**　更改代码后重新运行 `npm run build:extension`，再到 `chrome://extensions` 重新加载。构建产物位于 Git 忽略的 `release/`，请勿在其中保存其他文件。
+
+### 网页版
+
+开发时运行 `npm run dev`，Vite 会在修改代码后刷新页面。要试生产版本，先关闭开发服务，再执行以下命令。两者共用端口 4173。
 
 ```sh
 npm run build
 npm start
 ```
 
-保留运行服务的窗口，另开一个 Terminal 进入同一文件夹运行测试。
+也可以在 Mac 双击[启动 Real Estate Explorer.command](启动%20Real%20Estate%20Explorer.command)。它会复用已有的 `dist`，首次缺少构建文件时会构建网页，缺少依赖时会联网运行 `npm ci`。更新代码后应重新运行 `npm run build`。保留运行服务的 Terminal，打开[本地网页](http://127.0.0.1:4173/)。结束时按 `Control + C`。
+
+### 运行测试
+
+插件测试可先运行 `npx playwright install chromium`，或用 `REE_CHROMIUM` 指向支持 `Extensions.triggerAction` 的 Chrome for Testing 可执行文件。网页版的 `test:ui` 默认使用已安装的 Chrome，可用 `REE_CHANNEL` 指定 Playwright 的浏览器通道。只有网页版测试需要在另一个 Terminal 保持生产服务运行。
 
 | 命令 | 环境与覆盖范围 |
 | --- | --- |
 | `npm test` | Node 测试，不需要启动网页。覆盖搜索、条件边界、证据分组、表格配对、估值、地图、测向和多轮调整等。 |
 | `npm run test:ui` | 本地生产服务运行时，用 Playwright 启动独立 Chrome，检查 Demo、333 套模拟房源、核实工具、跨窗口同步与窄屏布局。 |
-| `npm run test:extension` | 本地服务运行时，加载临时扩展副本，用模拟结果页测试表格读取、预览、侧边栏与网页同步。可先运行 `npx playwright install chromium`，或用 `REE_CHROMIUM` 指向兼容的 Chrome for Testing 可执行文件。 |
+| `npm run test:extension` | 自动打包、解压并在独立浏览器中加载。用两个模拟 Paragon 标签页检查工具栏临时授权、表格读取、导入预览、原生侧边栏与大窗口同步、重启恢复，再在插件大窗口运行 UI 测试。无需本地服务。 |
 
 自动化测试只用虚构数据，不会测试个人会员账号。真实文件验证的范围是 Residential Attached 出售公寓的双文件导入、本地筛选与详情核对。请勿把模拟测试结果理解为所有 Paragon 报表都兼容。
 
@@ -536,6 +545,7 @@ npm start
 | 想了解的部分 | 对应文件 |
 | --- | --- |
 | 网页入口、Agent、条件表单和房源详情 | [main.jsx](src/main.jsx) · [controls.jsx](src/controls.jsx) · [Detail.jsx](src/Detail.jsx) |
+| Chrome 侧边栏、表格读取和打包 | [PanelToolbar.jsx](extension/PanelToolbar.jsx) · [capture.js](extension/capture.js) · [manifest.json](extension/manifest.json) · [build-extension.mjs](scripts/build-extension.mjs) |
 | 语言规则、价格、房卫数和年份 | [engine.js](src/engine.js) · [budget.js](src/budget.js) · [year.js](src/year.js) |
 | 分组排序、待查清单、比较、CSV 导出和统计原因 | [model.js](src/model.js) · [review.js](src/review.js) · [report.js](src/report.js) |
 | 房源文件读取与两表配对 | [tableFile.js](src/tableFile.js) · [import.js](src/import.js) · [共同字段定义](extension/columns.js) |

@@ -15,7 +15,6 @@ import {
   Download,
   ChevronRight,
   Trash2,
-  ArrowUpRight,
   Sparkles,
   ArrowLeftRight,
   Calculator,
@@ -58,9 +57,10 @@ import {
 import { Listing, Detail } from './Detail.jsx'
 import Tools from './Tools.jsx'
 import TaxJoin from './TaxJoin.jsx'
+import PanelToolbar from '../extension/PanelToolbar.jsx'
 import './styles.css'
 
-const side = new URLSearchParams(location.search).get('panel') === '1'
+const side = import.meta.env.MODE === 'extension' && location.pathname === '/panel.html'
 const keyNames = {
   filter: '编辑筛选条件',
   import: '导入房源',
@@ -114,8 +114,7 @@ function useAnalysis(s, source, geo) {
   return { rows, score, busy: rows.length < source.length }
 }
 
-function App({ s, update, error }) {
-  const [geo, setGeo] = useState(null)
+function App({ s, update, error, geo }) {
   const [tab, setTab] = useState('all'),
     [reason, setReason] = useState(null),
     [favorites, fav] = useState(false),
@@ -129,7 +128,6 @@ function App({ s, update, error }) {
     [mobile, expand] = useState(false)
   const [notice, notify] = useState('')
   const main = useRef(null)
-  const imports = useRef(0)
   const source = s.batch?.listings || demo
   const { rows, busy, score } = useAnalysis(s, source, geo)
   const analysis = useMemo(() => report(rows, s.filters, !s.batch), [rows, s.filters, s.batch])
@@ -196,33 +194,16 @@ function App({ s, update, error }) {
     show('detail')
   }
   useEffect(() => {
-    geoReady.then(setGeo)
-  }, [])
-  useEffect(() => {
     if (notice) {
       const t = setTimeout(() => notify(''), 4200)
       return () => clearTimeout(t)
     }
   }, [notice])
-  useEffect(() => {
-    if (!side || window.parent === window) return
-    function listen(e) {
-      if (
-        e.source !== window.parent ||
-        !/^chrome-extension:\/\/[a-p]{32}$/.test(e.origin) ||
-        e.data?.type !== 'ree:import' ||
-        typeof e.data.text !== 'string'
-      )
-        return
-      setToolsOpen(false)
-      receive({ text: e.data.text, sequence: ++imports.current })
-      show('import')
-      expand(false)
-    }
-    window.addEventListener('message', listen)
-    window.parent.postMessage({ type: 'ree:ready' }, '*')
-    return () => window.removeEventListener('message', listen)
-  }, [])
+  function previewCapture(text) {
+    receive({ text })
+    show('import')
+    expand(false)
+  }
   useEffect(() => {
     if (modal === 'detail' && !selectedRow) close()
   }, [selectedRow, modal])
@@ -394,13 +375,9 @@ function App({ s, update, error }) {
             <Upload size={16} />
             <span>导入房源</span>
           </button>
-          {side && (
-            <a aria-label="打开独立网页" className="icon" href="/" target="_blank" rel="noreferrer">
-              <ArrowUpRight />
-            </a>
-          )}
         </div>
       </header>
+      {side && <PanelToolbar onPreview={previewCapture} />}
       <div className={'shell ' + (mobile ? 'show-agent' : '')}>
         <ChatPanel
           s={s}
@@ -613,7 +590,7 @@ function App({ s, update, error }) {
       )}
       {!!modal && (
         <Modal
-          key={modal + (incoming?.sequence || '')}
+          key={modal}
           title={modal === 'detail' ? '房源详情' : keyNames[modal]}
           sub={modal === 'detail' ? selectedRow?.id : undefined}
           kind={['filter', 'detail'].includes(modal) ? 'drawer' : ''}
@@ -808,10 +785,16 @@ function App({ s, update, error }) {
 }
 function Workspace() {
   const [s, update, error] = useWorkspace()
-  return s ? (
-    <App s={s} update={update} error={error} />
+  const [geo, setGeo] = useState(null)
+  // Do not publish a completed batch and then reset it when the local maps arrive.
+  // loadGeo resolves with the remaining layers even if a file is missing.
+  useEffect(() => {
+    geoReady.then(setGeo)
+  }, [])
+  return s && geo ? (
+    <App s={s} update={update} error={error} geo={geo} />
   ) : (
-    <div className="loading">正在打开本地工作区…</div>
+    <div className="loading">{s ? '正在载入本地地图…' : '正在打开本地工作区…'}</div>
   )
 }
 createRoot(document.getElementById('root')).render(<Workspace />)

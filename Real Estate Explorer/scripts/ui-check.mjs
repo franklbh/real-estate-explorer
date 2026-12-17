@@ -1,17 +1,24 @@
-// Run with a production build served on 127.0.0.1:4173. All data is synthetic.
+// Exercise the web build or the standalone extension's full window. All data is synthetic.
 import { chromium } from 'playwright'
+import path from 'node:path'
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js/lib/zip-core-native.js'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { scenarios } from '../src/demo.js'
 import { checkReview } from '../tests/review-ui.mjs'
-const b = await chromium.launch({ channel: process.env.REE_CHANNEL || 'chrome', headless: true })
-const context = await b.newContext({ viewport: { width: 1280, height: 780 } })
-const url = 'http://127.0.0.1:4173/'
+import { extensionRoot, launchExtension } from '../tests/chrome.mjs'
+const extension = process.argv.includes('--extension')
+const viewport = { width: 1280, height: 780 }
+const b = extension
+  ? await launchExtension(path.resolve('release/Real Estate Explorer'), viewport)
+  : await chromium.launch({ channel: process.env.REE_CHANNEL || 'chrome', headless: true })
+const context = extension ? b : await b.newContext({ viewport })
+const base = extension ? await extensionRoot(context) : 'http://127.0.0.1:4173/'
+const url = extension ? base + 'index.html' : base
 const errors = []
 context.on('weberror', (e) => errors.push(String(e.error())))
 context.on('request', (req) => {
-  if (!req.url().startsWith(url) && !req.url().startsWith('blob:'))
+  if (!req.url().startsWith(base) && !req.url().startsWith('blob:'))
     errors.push('Unexpected request: ' + req.url())
 })
 context.setDefaultTimeout(4000)

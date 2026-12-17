@@ -14,30 +14,38 @@
 
 ## 快速启动
 
-### 已经有项目文件
+### Mac 上直接用 Chrome 插件
 
-1. 准备好 [Node.js](https://nodejs.org/) 和 npm。推荐 Node.js 24 LTS，也可用 22.12 以上的兼容版本。
-2. Mac 用户在 Finder 进入 `Real Estate Explorer` 文件夹，双击 [启动 Real Estate Explorer.command](Real%20Estate%20Explorer/启动%20Real%20Estate%20Explorer.command)。首次构建可能需要联网安装依赖。保留启动服务的 Terminal 窗口。
-3. 打开 **[本地网页](http://127.0.0.1:4173/)**。网页地址指向你自己的电脑，服务启动后才能访问。第一次使用就能试 Demo，无需 Paragon、Extension 或 API Key。
-4. 使用完毕，在运行服务的 Terminal 按 `Control + C`。下次重新双击启动器即可。
+**只需要 Chrome 116 或更新版本，以及维护者发来的 `Real Estate Explorer - Mac.zip`。** 无需 GitHub 账号、Terminal、Node.js 或本地服务。插件尚未上架 Chrome Web Store，首次安装要打开 Chrome 的开发者模式。
 
-### 第一次从 GitHub 安装
+1. 双击 ZIP 解压。打开 `Mac 安装指南.html`，把旁边的 **Real Estate Explorer** 文件夹移到「文稿」（Documents）。装好后保留在原处。
+2. 用平时登录 Paragon 的 Chrome 打开 `chrome://extensions`，开启「开发者模式」（Developer mode），点「加载已解压的扩展程序」（Load unpacked）。选刚放进「文稿」的文件夹，里面应有 `manifest.json` 和 `panel.html`。
+3. 点 Chrome 右上角的拼图，固定 Real Estate Explorer。以后点紫色小房子就能用。第一次可以点「打开大窗口」体验 27 套示例房源。
+4. 用自己的房源时，在 Paragon 结果页点紫色小房子 → **Analyze Results**。核对套数、地址和 ML # 后再导入。这个按钮只看当前页已加载的行，**包含未勾选的房源**。要查全部结果，请导出 CSV，再点「打开大窗口 → 导入房源」。
 
-已安装 Git、Node.js 和 npm 时，在 Terminal 逐行运行。也可以在 GitHub 点「Code → Download ZIP」。下载后解压，在 Terminal 进入内层 `Real Estate Explorer` 文件夹，从 `npm ci` 开始。
+更新时保留插件，用新版文件夹原名原位替换，再到 `chrome://extensions` 点「重新加载」。[详细安装、更新和旧版数据说明](Real%20Estate%20Explorer/extension-guide.md#安装与打开)
+
+<details>
+<summary><strong>开发者使用 GitHub 源码打包，或单独运行网页版</strong></summary>
+
+GitHub「Code → Download ZIP」提供源码，需要先构建才能安装。准备 [Node.js](https://nodejs.org/) 24 LTS 或 22.12 以上的兼容版本和 npm。使用 Git 时依次执行以下命令。已经解压源码时，在含 `package.json` 的 `Real Estate Explorer` 文件夹从 `npm ci` 开始。
 
 ```sh
 git clone https://github.com/franklbh/real-estate-explorer.git
 cd "real-estate-explorer/Real Estate Explorer"
 npm ci
-npm run build
-npm start
+npm run build:extension
 ```
 
-打开 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)。以后在同一文件夹运行 `npm start`。修改代码或更新版本后，先重新 `npm run build`。开发时可以用 `npm run dev`，两种启动方式共用端口 4173，同一时间只开一个。
+把 `release/Real Estate Explorer - Mac.zip` 发给使用者。自己测试可直接加载 `release/Real Estate Explorer/`。源码目录 `extension/` 缺少构建后的页面，无法直接加载。
+
+只想运行网页版时，在 `npm ci` 后运行 `npm run build` 和 `npm start`，或在 Mac 双击[网页版启动器](Real%20Estate%20Explorer/启动%20Real%20Estate%20Explorer.command)。保留 Terminal，打开[本地网页](http://127.0.0.1:4173/)。结束时按 `Control + C`。[开发与测试说明](Real%20Estate%20Explorer/README.md#本地开发与测试)
+
+</details>
 
 ## 第一次打开，先试这三件事
 
-| 想知道什么 | 在网页上怎么做 | 在原始 Demo 里会看到什么 |
+| 想知道什么 | 在大窗口怎么做 | 在原始 Demo 里会看到什么 |
 | --- | --- | --- |
 | 为什么这套还需要查？ | 选「快捷搜索 → Richmond 公寓」，切到「待核实」，打开推荐排序第一套 `1108 · 3711 Harbour Way` | Exposure 是南向，只有 Heat Pump 线索。需要确认户内制冷。 |
 | 哪些房源刚好超预算？ | 选「新搜索」，输入下方的白石需求，再问「其他的房子呢？」 | 4 套白石独立屋中，2 套需要查建造年份，另外 2 套超预算。点「筛选明细」可逐套看。 |
@@ -74,7 +82,7 @@ npm start
 | --- | --- |
 | 同一批公寓出售结果，有个人 Custom Export 模板 | 同时导入普通 Spreadsheet CSV 和 Custom Export 下载原件。前者保留完整地址和 Unit，后者补朝向、设备和公开原文。[双文件步骤](Real%20Estate%20Explorer/README.md#从-paragon-导入) |
 | 只有一个表格，或想先练手 | 在「导入房源」选 UTF-8 CSV、TSV，或连表头一起粘贴。[复制 4 套练习数据](Real%20Estate%20Explorer/README.md#用四套房练习导入) |
-| 正在 Chrome 查看 Paragon | 可选装 [Chrome Extension](Real%20Estate%20Explorer/extension-guide.md)，点 Analyze Results 预览页面已加载的行。包括未勾选行，跨页结果要另行补齐。 |
+| 正在 Chrome 查看 Paragon | 在[插件侧边栏](Real%20Estate%20Explorer/extension-guide.md)点 Analyze Results 预览已加载的行。包括未勾选行，跨页结果要另行补齐。 |
 | 已经有评估总额和年份 | 在「本地批次 → 补充 BC Assessment」匹配到现有房源。[评估表示例](Real%20Estate%20Explorer/README.md#估值和评估表) |
 
 导入前核对总套数、首末 ML #、跳过行和「核对字段」的覆盖情况。导入后，把客户要求发给 Agent 或点「筛选」，再核对左侧条件。
@@ -94,7 +102,7 @@ npm start
 
 - Agent 在本机按中英文规则理解要求。请核对「筛选条件」。目前没有接入云端模型或实时 MLS，不会替你登录、翻页、读取附件或自动向客户发送结果。
 - 搜索、调整和比较都基于当前批次。导入后挂牌价格和状态不会自动更新。已用一批真实 Residential Attached 出售公寓验证双文件导入和本地筛选。其他报表、出租和独立屋请先用少量记录核对。
-- 本机服务只监听 `127.0.0.1`。房源、收藏、核实和历史保存在当前浏览器 Profile。网页和侧边栏要用同一 Chrome Profile 和相同网址。
+- 插件侧边栏和「打开大窗口」共用同一 Chrome Profile 下的本地记录。单独运行的网页版有自己的存储。旧网页版的房源请用原始文件重新导入，收藏、历史和核实记录不会自动迁移。
 - 使用前请确认有权导出、保存和处理这些资料。只导入需要的字段。请勿把真实房源表、登录信息、客户资料或内部备注提交到 GitHub。
 - 「导出」含当前分组的核实摘要和内部备注，分享前请先检查。另行保留原始文件。替换批次或清除本地数据会删除原批次相关记录。
 
@@ -103,7 +111,7 @@ npm start
 | 文档 | 适合什么时候看 |
 | --- | --- |
 | [完整操作手册](Real%20Estate%20Explorer/README.md) | 从 7 组 Demo、Agent 追问到人工核实、收藏和导出 |
-| [Paragon 与 Extension 指南](Real%20Estate%20Explorer/extension-guide.md) | 安装侧边栏，检查字段、文件配对和表格读取限制 |
+| [Paragon 与 Extension 指南](Real%20Estate%20Explorer/extension-guide.md) | 在 Mac 安装、更新插件，检查字段、文件配对和表格读取限制 |
 | [地图与测向指南](Real%20Estate%20Explorer/geo-guide.md) | 查 School Locator、市府规划、门牌覆盖和图纸测向方法 |
 | [数据来源与自动化评估](Real%20Estate%20Explorer/docs/verification.md) | 查哪些步骤已验证、哪些要手动核实，以及付费数据的选项 |
 | [常见问题](Real%20Estate%20Explorer/README.md#常见问题) | 打不开网页、数据不见了、导入数不对、结果太少 |

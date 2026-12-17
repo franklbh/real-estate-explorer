@@ -314,6 +314,34 @@ nav button.here:after {
   height: calc(100dvh - var(--header));
   display: flex;
 }
+#root:has(.paragon-tools) {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.paragon-tools {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--bd);
+  background: white;
+}
+.paragon-tools .row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.paragon-tools .btn {
+  min-height: 34px;
+  padding: 6px 10px;
+}
+.paragon-tools p {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.paragon-tools + .shell {
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+}
 .panel {
   width: var(--side);
   flex: none;
@@ -1517,6 +1545,9 @@ summary {
   }
 }
 @media (max-width: 740px) {
+  header:has(+ .paragon-tools) .right-head .btn span {
+    display: inline;
+  }
   :root {
     --header: 100px;
   }
@@ -1729,6 +1760,9 @@ summary {
   }
 }
 @media (max-width: 420px) {
+  header:has(+ .paragon-tools) .right-head .btn svg {
+    display: none;
+  }
   header {
     padding-inline: 12px;
   }
@@ -1745,9 +1779,6 @@ summary {
   }
   .right-head {
     gap: 2px;
-  }
-  .right-head .icon {
-    width: 24px;
   }
   .tools .btn {
     padding: 5px 8px;
@@ -1834,6 +1865,11 @@ summary {
   }
   .specs {
     gap: 8px;
+  }
+}
+@media (max-width: 310px) {
+  header:has(+ .paragon-tools) .brand span {
+    display: none;
   }
 }
 @media (max-height: 840px) {

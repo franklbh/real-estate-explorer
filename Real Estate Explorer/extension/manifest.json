@@ -1,11 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Real Estate Explorer · Paragon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
-  "description": "在本机分析获准使用的 Paragon 房源表格，也可以手动导入 CSV。",
+  "description": "在 Chrome 内筛选获准使用的 Paragon 房源，核实朝向、学区、空调和估值。支持 CSV，无需启动本机服务。",
   "permissions": ["sidePanel", "activeTab", "scripting"],
-  "host_permissions": ["http://127.0.0.1/*"],
   "action": {
     "default_title": "Real Estate Explorer"
   },
@@ -16,7 +15,7 @@
     "default_path": "panel.html"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; frame-src http://127.0.0.1:4173"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   },
   "icons": {
     "16": "logo-16.png",
