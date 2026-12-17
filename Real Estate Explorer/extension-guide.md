@@ -21,6 +21,8 @@
 
 个人模板用 Street Name 表示 Paragon 的 Address，用 Faces E/N/NE/NW/S/SE/SW/W 八列表示 Directional Exp-Faces。Unit AIRCO、Amenities AIRCO、Heating GEOTH、Heating HPUMP、Seller CRTSL、View OCE/WAT、Site MARIN/WATFP 各自匹配对应的数值代码。请保留原始列名和分隔符，错列的代码会标成无效。其他账号需自行配置相同模板，或用下方通用 CSV 表头。
 
+两张表都可提供图纸、附件、照片数量及图纸链接。配对会保留普通表一侧的 PID、评估总额和年份、多地块标记、评估及图纸核实标记。两份表的有效值冲突、PID 无效，或只能拼接两行得到一份完整评估时，先回原表复核。图纸标为未匹配或未确认北向时，导入的图纸方向不会作为判断依据。
+
 ## 导入的范围
 
 - **Analyze Results** 仅读取当前 HTTPS Paragon 页面上已经呈现的结果表，包含未勾选的行。它不会滚动加载、翻页或推断搜索总数。已呈现的行可能包括滚动区域内暂时看不到的部分，也可能只占当前搜索的一部分。请在导入前核对行数、第一条和最后一条 ML # 以及关键字段。
@@ -44,6 +46,7 @@ DEMO-B,809,100 Sample Road,Richmond,Apartment/Condo,919000,,2,2,,No,Yes,Air cond
 - **买租和房型**　Listing Type 或 Property Type 中的 Rental 表示出租，Residential Attached 和 Residential Detached 表示出售。房型另看 Type of Dwelling，例如 APTU 代表公寓。出租也可用 `mode` 填 `rent`，或保留 Monthly Rent、Rental Status 的值。买租类别留空时默认出售。明确填写 `mode` 为 `unknown` 或「未知」时会保留待核实状态。同一行同时标为出售和出租，或出现两个不同价格，会跳过这一行。
 - **功能和方向**　出售表可用 BB5、AI8、AX1、AY1 等单列，填 Yes 或 No。出租表请保留完整描述，导入不会按出售房源的含义解释代码。A/C、AX1 和供暖设备仅作线索。自制模板小写 `ac` 表示核实过的户内制冷，填 true、false 或留空。从出售改到出租或未知后，原表的朝向只作线索。核对同一套房和图纸北向后才填写 `planDirection`。
 - **公开资料**　备注请用 Public Remarks，或在本机模板的 `remarks` 列填写公开原文。大写开头的 Remarks 和经纪私密备注列会忽略。Floorplan URL 只接受 HTTPS 文字链接，不自动打开或下载。请自行确认链接和公开字段里没有私密内容。学区与分区的地图提示由本机地图生成，不能通过表格填写。
+- **媒体线索**　可识别 `Floorplan URL` / `URL 3`、`Floor Plans Count` / `FlrPlnCt`、`Associated Document Count` / `Assoc Doc`、`Picture Count` / `PicCount`。只导入可见文字，链接图标和图片内容不会跟进来。`Public Photo Caption` 和 `Public Photo Description` 需明确标注公开。不会读取含义不明的 `Photo Caption`。导入后可用[待查清单](README.md#待查清单)分组核对。
 - **建造年份**　支持 Year Built、Yr Blt 等表头。请用四位年份，不清楚可留空。Age、Year Renovated 和 Assessment Year 不会用于推算 Year Built。更新扩展后，请在 `chrome://extensions` 点一次重新加载，再打开侧边栏。
 
 ## 权限与验证范围
@@ -66,4 +69,4 @@ DEMO-B,,1000000,2026,No
 - **核实**　Actual Total 是同一物业该年度的评估总额。Gross Taxes、Tax Year、地价或建筑单项均不能代替所需字段。请先核对 Unit、地块和评估年份。多块地请将 Multi Parcel 标记 Yes，不自动相加。
 - **预览**　应用前检查可补充的套数、编号、年份和金额。房源或评估表标有出租或买租不明，以及重复或冲突的记录都会跳过。完整评估行可以补齐相符的金额或年份，既有值不会被覆盖。仅填了一部分模板时，未填金额的行也会显示在跳过清单中。点击「应用」后才写入本批次。
 
-尚未验证 Paragon Tax 是否可直接导出包含以上字段的 CSV。这里处理用户已有且获准使用的表格。
+展开「Paragon Tax 待查」可以查看本批次待查的唯一 PID，点选后复制一组。分组大小由本地工具设置。尚未验证 Paragon Tax 是否可直接导出包含以上字段的 CSV。更多来源见[评估资料指南](docs/assessment-access.md)。

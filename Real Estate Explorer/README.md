@@ -16,7 +16,8 @@ Real Estate Explorer 给大温 Realtor 用。一个客户提出需求，你先�
 | 自己导入房源 | [四套练习数据](#用四套房练习导入) · [Paragon 双文件](#从-paragon-导入) · [字段说明](#准备自己的表格) · [追加与替换](#追加与替换) |
 | 在 Paragon 旁边用 | [Chrome 侧边栏](#chrome-侧边栏) |
 | 核实单套房源 | [记录核实结果](#记录核实结果) · [朝向和户内空调](#朝向和户内空调) · [海景和其他特殊要求](#海景和其他特殊要求) |
-| 批量核查 | [核实工具](#核实工具) · [学区和地址](#学区和地址) · [估值和评估表](#估值和评估表) · [分区和开发潜力](#分区和开发潜力) |
+| 批量核查 | [待查清单](#待查清单) · [核实工具](#核实工具) · [学区和地址](#学区和地址) · [估值和评估表](#估值和评估表) · [分区和开发潜力](#分区和开发潜力) |
+| 了解数据权限、自动化和费用 | [可行性与实测范围](docs/verification.md) · [Paragon 和图纸](docs/listing-access.md) · [评估数据](docs/assessment-access.md) |
 | 留下结果，之后继续 | [收藏比较和导出](#收藏比较和导出) · [本地数据和隐私](#本地数据和隐私) |
 | 排查问题或改代码 | [常见问题](#常见问题) · [本地开发与测试](#本地开发与测试) |
 
@@ -233,6 +234,7 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 | Directional Exp-Faces 的八个方向 | `Faces E`, `Faces N`, `Faces NE`, `Faces NW`, `Faces S`, `Faces SE`, `Faces SW`, `Faces W` |
 | View - Realtor.ca 的 OCE、WAT | `View OCE`, `View WAT` |
 | Site Influences 的 MARIN、WATFP | `Site MARIN`, `Site WATFP` |
+| 可选的图纸与附件字段 | `Floorplan URL`, `Floor Plans Count`, `Associated Document Count`。普通表可保留 `PicCount`。 |
 
 保存后，先用几条记录验证。模板的表头和数值代码是一对一的，保留原始代码，不要改成 Yes。识别这种文件需要原始 Tab 分隔、`ML #`、`Unit AIRCO`、`Faces S` 和 `Faces SE`，还要有唯一的 `Street Name`。配对还需要两边都有状态、城市和价格。若字段名称或代码不同，请改用[通用表格](#准备自己的表格)。
 
@@ -264,6 +266,8 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 | 金额 | `List Price`、`Monthly Rent` 或 `price` | 使用 CAD，出售填总价，出租填月租。同一行避免出现两个不同价格。 |
 | 基本资料 | `Beds`、`Baths`、`Sq Ft`、`Year Built` | 室内面积用 ft²。建造年份用四位数，也认 `Yr Blt`。不会用房龄、翻新年或评估年推算。 |
 | 朝向 | `Exposure`、`Rear Yard Exposure`、`planDirection`、`yardDirection` | 图纸方向只填确认过的结果，例如 `SE`。`Floorplan URL` 可填有权打开的 HTTPS 文字链接。 |
+| 图纸、附件和照片 | `Floor Plans Count`、`Associated Document Count`、`Picture Count` | 可用短表头 `FlrPlnCt`、`Assoc Doc`、`PicCount`。填非负整数。0 表示该列报告为零，空白表示不清楚。数字本身不参与匹配。 |
+| 公开照片说明 | `Public Photo Caption`、`Public Photo Description` 或模板的 `photoCaption` | 仅填有权使用的公开文字。为户内 A/C 和海景补线索，不能单凭说明确认或排除。尚未确认 Paragon 可批量导出这一列。 |
 | 设备和设施 | `Features Included`、`Amenities`、`Fuel/Heating`、`View` | 尽量保留原文。出售表还可用 `BB5`、`AI8`、`AX1`、`AY1` 等单列填 Yes / No。 |
 | 公开描述 | `Public Remarks` 或模板小写 `remarks` | 普通 `Remarks` 和经纪私密备注列会忽略。不要把私密内容复制到公开字段。 |
 | 已经核实的事实 | `ac`、`ocean`、`foreclosure`、`dock`、`development` | 确认有填 `true`，确认无填 `false`，不清楚留空。大写或带斜线的 `A/C` 仅作线索。 |
@@ -332,11 +336,13 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 
 ### 有图纸时怎样量
 
-1. 在详情点「测客厅朝向」或「测后院朝向」→「选择本机图片」。可选 PNG、JPG、WebP。PDF 可以先截出同时包含指北针和完整户型的图片。
+1. 在详情点「测客厅朝向」或「测后院朝向」→「选择本机图片」。选择**同一 Unit 或地块**、已获准处理的 PNG、JPG、WebP。一次最多 60 张，单张不超过 15 MB。多选时先看排在前面的疑似图纸，也能点其他图。PDF 可在获准时截出完整图和指北针。
 2. 在**同一张图上点四次**。前两次从指北针尾部点到北向箭头尖端。
 3. 后两次，公寓从客厅主窗内侧垂直向外点，独立屋从住宅中心点到后院中心。
 4. 标反了可以反转箭头，点错可以撤销或重标。两点太近时放大再标，也可以用方向键移动、回车落点。
-5. 确认图纸属于同一 Unit 或地块，方向也正确，再点采用。只记录方向，原图不会保存。
+5. 确认图纸属于同一 Unit 或地块，方向也正确，再点采用。会记录日期、图纸类型、方向和多选时的原始序号。序号仅对应这一次选择。原图、文件名和路径不会保存。
+
+深色直线和浅色背景可以帮助找出图纸。表格也可能排到前面，倾斜或浅色图纸可能被漏掉。未入选的图仍可检查。切换图片会清空落点，损坏文件会按序号提示。设备、海景照片仍由 Realtor 核对，程序不会从图片自动认定户内 A/C 或海景。
 
 工具把方向分成八个方位。离两个方向的分界线不超过 3° 时，暂不能采用，请放大重标或另行核实。**图上没有明确北向时保留未知**，不能假定图片上方就是北。
 
@@ -358,9 +364,20 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 
 筛选会保留间接线索，明确的否定和冲突也可能影响分组。遇到复杂措辞，请看原文和文件，再记录核实结果。
 
+## 待查清单
+
+点「房源结果」下的 **待查清单**，或进「核实工具 → 清单」。默认查看「整批」，合并「待核实」和「暂无资料」，只列尚未解决的必需条件。已符合、已有明确不符条件的房源、仅缺偏好的房源都不会占用清单。只靠 Exposure 入选的房源可以去「核实工具 → 朝向 → 只看需复查」找回。
+
+1. **从只差一项开始。** 在原始 Richmond 公寓 Demo，清单里共 6 套。点「只差户内 A/C」会列出 2 套。选下拉框的「户内 A/C」还能看到同时缺朝向的房源。项目之间可以重叠。
+2. **看手里有什么资料。** 「有图纸或链接」只列需要核实客厅朝向，且有图纸数量或链接线索的房源。附件数要另看，里面可能没有图纸。「来源冲突」包括图纸与 Exposure 矛盾、门牌和坐标的学区提示不一致等情况。
+3. **点开详情并核实。** 清单优先排只差一项的，同等条件下有线索的靠前。查清楚后[记录核实结果](#记录核实结果)，再关掉详情。即使最后一套已处理，也会保留当前选项并显示 0 套。换回「全部待查」继续。
+4. **导出核对任务。** 搜索 ML #、地址或城市可再缩小范围。点「导出清单」保存当前筛出的全部记录，包括还没滚动到的房源。切换「当前分组」可以只处理主页面正在查看的那一组。
+
+![示例待查清单，按户内 A/C 和朝向筛选，逐套查看线索或冲突](docs/queue.png)
+
 ## 核实工具
 
-在「房源结果」下点「核实工具」，切换 **学区、朝向、估值、规划**。适合集中核查几十套房的同一个问题，也可以只查一套。
+在「房源结果」下点「核实工具」，默认打开「学区」。除上面的「清单」外，还有 **学区、朝向、估值、规划** 四项，适合集中核查同一个问题。
 
 1. 默认「当前分组」。若正在看「待核实」，清单一开始就只含这一组。想查所有房源，切成「整批」。
 2. 输入 ML #、地址或城市定位，或勾选「只看需复查」。这些操作只缩小工具下方的清单，不改变搜索条件或上方估值试算总数。
@@ -372,8 +389,8 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 
 | 手上的资料 | 能做什么 |
 | --- | --- |
-| White Rock 或部分 South Surrey 的完整门牌 | 用本地门牌索引尝试定位，再查小学与中学边界 |
-| 有经纬度的房源 | 优先按坐标查 Surrey 学区图形，部分图形覆盖 White Rock。只有经纬度都空时才尝试按门牌定位 |
+| White Rock 或 Surrey 的完整门牌 | 用本地门牌索引尝试定位，再查小学与中学边界。Surrey 覆盖全市的标准已建门牌，选 South Surrey 时缩小查询范围 |
+| 有经纬度的房源 | 先按坐标查图形。有唯一匹配的市府门牌时，再对照门牌点。两点落在不同学区时，暂停该学段的提示并标出差异 |
 | 在其他学区，或没有可靠定位 | 打开房源详情「学区与土地」下的官方链接。可从 [BC 学区通讯录](https://bcschoolcontacts.gov.bc.ca/) 找到所属学区 |
 
 **地图提示不会自动写成已核实学校。** 本地快照可能落后于新学年。距学区边界约 15 米内、图层重叠、门牌有多个坐标、坐标与城市不符或缺一半时，优先查官方资料。地图没提示也不能据此排除房源。
@@ -396,7 +413,7 @@ TRY-4,104,100 Sample Road,Richmond,Apartment/Condo,sale,1010000,2,2,South,true,
 
 Explorer 需要同一物业的评估总额和年份。可以直接在单套「核实资料」里填写，或导入已获准使用的评估表。当前没有自动去 BC Assessment 或 Paragon Tax 抓取金额的功能。
 
-1. 点「本地批次 → 补充 BC Assessment」，也可走「核实工具 → 估值 → 补充评估表」。
+1. 点「本地批次 → 补充 BC Assessment」，也可走「核实工具 → 估值 → 补充评估表」。展开「Paragon Tax 待查」，可以按每组最多 10 个查看待查 PID。这里只列整批中缺金额或年份、身份明确的出售记录。点选编号栏后自行复制，按[估值资料指南](docs/assessment-access.md)核对。
 2. 点「下载含本批次编号的模板」。按每套资料填 `Actual Total` 和 `Assessment Year`，同一套只留一行。总额用对应年度的评估总额。Gross Taxes、Tax Year、地价或建筑分项都不能代替。
 3. 选择文件或粘贴带表头的表格。检查可补充、已一致、跳过的行和原因。核对编号、金额、年份，再点「应用 … 套评估」。这一步写入本地资料，和「应用为必需条件」是两个操作。
 
@@ -449,7 +466,7 @@ TRY-2,,1000000,2026,No
 3. 若只要符合要求的完整清单，回到「房源搜索 → 已符合」。想只导出自己挑的几套，就留在「收藏夹」。
 4. 点右上「导出」。CSV 包含当前分组或当前原因清单的全部结果，即使还没点「查看更多」也会导出。导出前先看页面上方显示的套数。
 
-CSV 中包含编号、地址、交易和价格、基础资料、估值，以及 `Match Group`（分组）、`Checks`（逐项判断）、`Notes`（内部备注）。**发给客户前先审阅，移除内部资料，核对分享权限。** 这份 CSV 适合作为工作清单，不能完整恢复原始字段、历史、收藏和人工判断。请另外保留原始下载文件。
+CSV 中包含编号、地址、交易和价格、基础资料、估值，以及 `Match Group`（分组）、`Checks`（逐项依据与判断）、`Review Items`（必需待查项）、`Media Availability`（图纸链接是否存在和资料数量）、`Plan Evidence`（本机测向记录）和 `Notes`（内部备注）。图纸链接栏的原始 URL 不会写入导出，但公开描述、照片说明的命中片段或手写备注可能包含敏感文字。**发给客户前先审阅，移除内部资料，核对分享权限。** CSV 不能完整恢复原始字段、历史、收藏和人工判断。请另外保留原始下载文件。
 
 ### 客户看完房又改了需求
 
@@ -520,7 +537,7 @@ npm start
 | --- | --- |
 | 网页入口、Agent、条件表单和房源详情 | [main.jsx](src/main.jsx) · [controls.jsx](src/controls.jsx) · [Detail.jsx](src/Detail.jsx) |
 | 语言规则、价格、房卫数和年份 | [engine.js](src/engine.js) · [budget.js](src/budget.js) · [year.js](src/year.js) |
-| 分组排序、比较、CSV 导出和统计原因 | [model.js](src/model.js) · [report.js](src/report.js) |
+| 分组排序、待查清单、比较、CSV 导出和统计原因 | [model.js](src/model.js) · [review.js](src/review.js) · [report.js](src/report.js) |
 | 房源文件读取与两表配对 | [tableFile.js](src/tableFile.js) · [import.js](src/import.js) · [共同字段定义](extension/columns.js) |
 | 批量核实、估值与评估表匹配 | [Tools.jsx](src/Tools.jsx) · [assessment.js](src/assessment.js) · [taxJoin.js](src/taxJoin.js) |
 | 地图、地块和测向 | [geo.js](src/geo.js) · [land.js](src/land.js) · [orientation.js](src/orientation.js) · [地图更新方法](geo-guide.md#更新和测试) |

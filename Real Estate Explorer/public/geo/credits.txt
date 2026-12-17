@@ -1,5 +1,6 @@
 Real Estate Explorer · 本地地图来源与使用许可
-2026-12-16 · BC 当地下载日期，不代表学年、生效日期或实时资料。
+2026-12-16 · 学区、分区和规划图层。2026-12-17 · White Rock 和 Surrey 门牌。
+以上均为 BC 当地下载日期，不代表学年、生效日期或实时资料。
 仅供坐标初筛。请向学区核对门牌及入学学年，向市政府核对地块、规划与开发许可。
 
 Contains information licensed under the Open Government License – City of Surrey.
@@ -12,7 +13,7 @@ https://gisservices.surrey.ca/arcgis/rest/services/OpenData/MapServer/159
 City of Surrey · Zoning Boundaries
 https://gisservices.surrey.ca/arcgis/rest/services/OpenData/MapServer/239
 
-City of Surrey · Address Points (South Surrey subset)
+City of Surrey · Address Points (citywide, constructed standard addresses)
 https://gisservices.surrey.ca/arcgis/rest/services/OpenData/MapServer/138
 
 Contains information licensed under the Open Government License – City of White Rock.

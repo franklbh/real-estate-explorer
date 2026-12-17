@@ -103,7 +103,11 @@ const headings = {
   ],
   view: ['View', 'View - Specify', 'VwSpecify', 'BI', 'View - Realtor.ca', 'BI - View - Realtor.ca'],
   zone: ['Zoning', 'Zoning Code', 'Zone'],
-  planUrl: ['Floorplan URL', 'Floor Plan Link', 'Floor Plan URL 1'],
+  planUrl: ['Floorplan URL', 'Floor Plan Link', 'Floor Plan URL 1', 'URL 3'],
+  planCount: ['Floor Plans Count', 'Floor Plan Count', 'FlrPlnCt'],
+  docCount: ['Associated Document Count', 'Associated Documents Count', 'Assoc Doc'],
+  photoCount: ['Picture Count', 'PicCount', 'Photo Count', 'Photos Count'],
+  photoCaption: ['Public Photo Caption', 'Public Photo Description'],
 }
 
 export const featureTags = {

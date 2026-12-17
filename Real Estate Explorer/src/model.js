@@ -1,6 +1,13 @@
 import Papa from 'papaparse'
 import { dollars } from './assessment.js'
-import { emptyFilters, evaluate, directions as dirs, withMode } from './engine.js'
+import {
+  emptyFilters,
+  evaluate,
+  directions as dirs,
+  withMode,
+  captionChecks,
+  textChecks,
+} from './engine.js'
 import { scenarios } from './demo.js'
 
 export const types = { condo: 'Condo', house: '独立屋', townhouse: 'Townhouse' }
@@ -113,7 +120,15 @@ export const decision = (key, f) =>
 // living room and a detached home's rear yard have different meanings.
 const dependsOn = {
   type: ['directions', 'development'],
+  mode: ['directions'],
   city: ['zone', 'school', 'development'],
+  exposure: ['directions'],
+  planHasNorth: ['directions'],
+  planMatched: ['directions'],
+  view: ['ocean'],
+  photoCaption: captionChecks,
+  remarks: textChecks,
+  features: textChecks,
   rear: ['directions'],
   yardDirection: ['directions'],
   planDirection: ['directions'],
@@ -158,10 +173,11 @@ export function prepareListing(raw, facts, geo) {
   // Older imports may carry hint columns. Only the local GIS owns map evidence.
   delete item.schoolHint
   delete item.elementaryHint
+  delete item.schoolPinConflict
   delete item.zoneHint
   const hints =
     item.lat != null || item.lng != null
-      ? geo?.lookup(item.lat, item.lng, item.city)
+      ? geo?.lookup(item.lat, item.lng, item.city, item.address, item.unit)
       : geo?.lookupAddress?.(item.address, item.city, item.unit)
   return { ...item, ...hints, uid }
 }
@@ -260,6 +276,23 @@ export function moves(oldRows, newRows) {
     changed: current.filter((r) => before.has(r.uid) && before.get(r.uid) !== r.group),
   }
 }
+export function mediaSummary(r) {
+  return [
+    r.planUrl && '图纸链接',
+    r.planCount != null && '图纸 ' + r.planCount,
+    r.docCount != null && '附件 ' + r.docCount,
+    r.photoCount != null && '照片 ' + r.photoCount,
+    r.photoCaption && '有公开照片说明',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function checkText(c) {
+  const source = c.source && !c.detail.startsWith(c.source) ? c.source + ' · ' : ''
+  return c.label + ' [' + c.status + '] ' + source + c.detail
+}
+
 export function sheet(rows) {
   return (
     '\uFEFF' +
@@ -284,6 +317,9 @@ export function sheet(rows) {
           'Assessment Matched',
           'Match Group',
           'Checks',
+          'Review Items',
+          'Media Availability',
+          'Plan Evidence',
           'Notes',
         ],
         ...rows.map((r) => [
@@ -304,7 +340,10 @@ export function sheet(rows) {
           r.multiParcel,
           r.assessmentMatched,
           groups[r.group],
-          r.checks.map((c) => c.label + ' [' + c.status + '] ' + c.detail).join(' | '),
+          r.checks.map(checkText).join(' | '),
+          r.needs?.map((c) => c.label).join(' | '),
+          mediaSummary(r),
+          r.planEvidence,
           r.note,
         ]),
       ],
@@ -321,4 +360,4 @@ export function download(data, name) {
   setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export const csvHeader =
-  'id,pid,unit,address,city,type,mode,status,price,beds,baths,sqft,yearBuilt,exposure,rear,planDirection,remarks,features,view,ac,ocean,foreclosure,dock,school,schoolYear,assessed,assessmentYear,zone,development,lat,lng,planUrl,lotSqft,ftna,yardDirection,multiParcel,assessmentMatched'
+  'id,pid,unit,address,city,type,mode,status,price,beds,baths,sqft,yearBuilt,exposure,rear,planDirection,remarks,features,view,ac,ocean,foreclosure,dock,school,schoolYear,assessed,assessmentYear,zone,development,lat,lng,planUrl,lotSqft,ftna,yardDirection,multiParcel,assessmentMatched,planCount,docCount,photoCount,photoCaption'

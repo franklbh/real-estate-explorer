@@ -15,7 +15,7 @@ import {
   MapPinned,
   Pencil,
 } from 'lucide-react'
-import { special, dirs, groups, types, money } from './model.js'
+import { special, dirs, groups, types, money, mediaSummary } from './model.js'
 import { assessment, assessmentDetail, gapText, validAssessmentYear } from './assessment.js'
 import { mapDisagrees, schoolMapHint } from './engine.js'
 import { amountStep, measurements } from './budget.js'
@@ -161,6 +161,17 @@ const numericFields = {
 for (const { field, step } of measurements)
   numericFields[field] = { min: field === 'sqft' ? step : 0, step }
 
+// Verification belongs to one drawing. Never validate a rejected drawing of
+// the other type when correcting a room or yard direction.
+function verifiedDrawing(yard, dir) {
+  return {
+    planDirection: yard ? null : dir,
+    yardDirection: yard ? dir : null,
+    planMatched: true,
+    planHasNorth: true,
+  }
+}
+
 function EditFacts({ r, apply }) {
   const [form, set] = useState({})
   const yearText = form.yearBuilt ?? (validYear(r.yearBuilt) || '')
@@ -208,7 +219,11 @@ function EditFacts({ r, apply }) {
         if (invalidYear || invalidAssessment) return
         const patch = { ...form }
         if (form.yearBuilt !== undefined) patch.yearBuilt = year || null
-        if (form.planDirection) Object.assign(patch, { planMatched: true, planHasNorth: true })
+        if (form.planDirection !== undefined || (form.type !== undefined && form.type !== r.type))
+          patch.planEvidence = null
+        if (form.planDirection && val('type') !== 'house')
+          Object.assign(patch, verifiedDrawing(false, form.planDirection))
+        if (val('type') === 'house') delete patch.planDirection
         apply(patch)
       }}
     >
@@ -312,6 +327,7 @@ export function Detail({ r, trial, filters, review, apply, isSaved, onSave, clea
     basic = r.checks.filter((c) => !special[c.key])
   const yard = r.type === 'house',
     land = landReview(r)
+  const media = mediaSummary(r)
   return (
     <div className="mbody detail">
       <div className="image">
@@ -328,15 +344,17 @@ export function Detail({ r, trial, filters, review, apply, isSaved, onSave, clea
         <Summary r={r} />
       </div>
       <div className="row d-actions">
-        <button className="btn" onClick={() => set(!edit)}>
+        <button className="btn" onClick={() => set(!edit)} disabled={orient}>
           <Pencil size={15} />
           {edit ? '收起编辑' : '核实资料'}
         </button>
-        <button className="btn" onClick={() => show(!orient)}>
+        <button className="btn" onClick={() => show(!orient)} disabled={edit}>
           <Compass size={16} />
           {orient ? '收起方向工具' : yard ? '测后院朝向' : '测客厅朝向'}
         </button>
       </div>
+      {media && <p className="hint">可查资料 · {media}。数量不代表已核实。</p>}
+      {r.planEvidence && <p className="notice">{r.planEvidence}</p>}
       {r.note && <p className="notice">{r.note}</p>}
       {edit && (
         <EditFacts
@@ -351,11 +369,17 @@ export function Detail({ r, trial, filters, review, apply, isSaved, onSave, clea
         <Orientation
           key={yard ? 'yard' : 'room'}
           yard={yard}
-          onApply={(dir) => {
+          onApply={(dir, index) => {
             apply({
-              [yard ? 'yardDirection' : 'planDirection']: dir,
-              planMatched: true,
-              planHasNorth: true,
+              ...verifiedDrawing(yard, dir),
+              planEvidence: [
+                new Date().toLocaleDateString('en-CA'),
+                yard ? '本机地块图' : '本机户型图',
+                index && '本次选择第 ' + index + ' 张',
+                (yard ? '后院' : '客厅') + '朝' + dirs[dir] + ' ' + dir,
+              ]
+                .filter(Boolean)
+                .join(' · '),
             })
             show(false)
           }}
@@ -520,10 +544,11 @@ export function Detail({ r, trial, filters, review, apply, isSaved, onSave, clea
           建造年份: validYear(r.yearBuilt) || '待查',
           Exposure: r.exposure,
           'Rear Yard': r.rear,
-          图纸方向: r.yardDirection || r.planDirection,
+          图纸方向: yard ? r.yardDirection : r.planDirection,
           Features: r.features,
           View: r.view,
           'Public Remarks': r.remarks,
+          公开照片说明: r.photoCaption,
         }).map(([key, value]) =>
           value ? (
             <div key={key}>

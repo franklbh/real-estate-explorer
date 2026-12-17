@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import { assessmentModeIssue, validAssessmentYear } from './assessment.js'
+import { assessmentModeIssue, validAmount, validAssessmentYear } from './assessment.js'
 import {
   booleanValue,
   normalizePid,
@@ -50,13 +50,45 @@ function indexBy(listings, getKey) {
   for (const listing of listings) {
     const key = getKey(listing)
     if (!key) continue
-    if (!index.has(key)) index.set(key, [])
-    index.get(key).push(listing)
+    // null marks an ambiguous key. Never expand a repeated PID into every matching row.
+    index.set(key, index.has(key) ? null : listing)
   }
   return index
 }
 
+// The PID handoff and the incoming assessment table must agree on property identity.
+// Check uniqueness across the full batch, even if only one listing still needs a value.
+export function taxBatch(listings) {
+  const byId = indexBy(listings, (listing) => clean(listing.id))
+  const byPid = indexBy(listings, (listing) => normalizePid(listing.pid))
+  function identityIssue(listing) {
+    if (byId.get(clean(listing.id)) !== listing) return '挂牌编号不唯一，请核实物业。'
+    const pid = normalizePid(listing.pid)
+    if (listing.multiParcel || listing.assessmentMatched === false || (listing.pid && !pid))
+      return '挂牌涉及多地块或物业资料有冲突。'
+    if (pid && byPid.get(pid) !== listing) return '同一 PID 对应多套挂牌，请核实物业。'
+    if (listing.address && !propertyAddress(listing.address, listing.unit))
+      return '挂牌地址与 Unit 有冲突，请核实。'
+    return ''
+  }
+  const pendingPids = []
+  for (const [pid, listing] of byPid) {
+    if (listing?.mode !== 'sale' || identityIssue(listing)) continue
+    if (!validAmount(listing.assessed) || !validAssessmentYear(listing.assessmentYear))
+      pendingPids.push(pid)
+  }
+  return {
+    pendingPids,
+    addressOf: (id) => byId.get(clean(id))?.address,
+    preview: (text) => joinTable(text, byId, byPid, identityIssue),
+  }
+}
+
 export function prepareTaxJoin(listings, text) {
+  return taxBatch(listings).preview(text)
+}
+
+function joinTable(text, byId, byPid, identityIssue) {
   const { columns, data } = readTable(text)
   const keys = columns.map(fileKey)
   for (const key of fields) {
@@ -71,8 +103,6 @@ export function prepareTaxJoin(listings, text) {
     throw new Error('请提供 Assessment Year 列。仅凭 Tax Year 无法确认评估年。')
   if (!data.length) throw new Error('表格只有表头，请加入评估数据。')
 
-  const byId = indexBy(listings, (listing) => clean(listing.id))
-  const byPid = indexBy(listings, (listing) => normalizePid(listing.pid))
   const references = new Map()
   const rows = data.map((cells, i) => {
     const row = { rowNumber: i + 2, malformed: cells.length !== keys.length }
@@ -85,10 +115,10 @@ export function prepareTaxJoin(listings, text) {
     const id = clean(row.id)
     const pid = normalizePid(row.pid)
     row.invalidPid = row.pid && !pid
-    row.ids = byId.get(id) || []
-    row.pids = byPid.get(pid) || []
+    row.idMatch = byId.get(id)
+    row.pidMatch = byPid.get(pid)
     // Count references before validation, including a second row that uses the other identifier.
-    row.references = [...new Set([...row.ids, ...row.pids])]
+    row.references = [...new Set([row.idMatch, row.pidMatch].filter(Boolean))]
     if (id) row.references.push('id:' + id)
     if (pid) row.references.push('pid:' + pid)
     for (const ref of row.references) references.set(ref, (references.get(ref) || 0) + 1)
@@ -120,7 +150,7 @@ export function prepareTaxJoin(listings, text) {
       reject('PID 需为单个九位编号，请检查多地块或丢失的前导零。')
       continue
     }
-    if (row.ids.length > 1 || row.pids.length > 1) {
+    if (row.idMatch === null || row.pidMatch === null) {
       reject('当前批次中同一编号对应多套房源。')
       continue
     }
@@ -128,11 +158,11 @@ export function prepareTaxJoin(listings, text) {
       reject('评估表重复引用同一编号或房源，请只保留一条。')
       continue
     }
-    if (row.id && row.pid && row.ids[0] !== row.pids[0]) {
+    if (row.id && row.pid && row.idMatch !== row.pidMatch) {
       reject('PID 与 ML # 未同时匹配同一套房源。')
       continue
     }
-    const listing = row.ids[0] || row.pids[0]
+    const listing = row.idMatch || row.pidMatch
     if (!listing) {
       reject('当前批次找不到对应房源。')
       continue
@@ -141,13 +171,9 @@ export function prepareTaxJoin(listings, text) {
       reject('房源或评估表标注出租，或买租类别不明确。')
       continue
     }
-    const listingPid = normalizePid(listing.pid)
-    if (listing.multiParcel || listing.assessmentMatched === false || (listing.pid && !listingPid)) {
-      reject('挂牌涉及多地块或物业资料有冲突。')
-      continue
-    }
-    if (listingPid && byPid.get(listingPid)?.length > 1) {
-      reject('同一 PID 对应多套挂牌，请核实物业。')
+    const conflict = identityIssue(listing)
+    if (conflict) {
+      reject(conflict)
       continue
     }
     const incomingAddress = propertyAddress(row.address, row.unit)

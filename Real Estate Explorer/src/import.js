@@ -12,6 +12,25 @@ import { measurements } from './budget.js'
 import { canonicalCity } from './engine.js'
 import { validYear } from './year.js'
 
+// Availability helps route a review. It is never evidence of a particular feature.
+const mediaCounts = {
+  planCount: '图纸数',
+  docCount: '附件数',
+  photoCount: '照片数',
+}
+const media = { ...mediaCounts, planUrl: 'Floor Plan 链接', photoCaption: '公开照片说明' }
+// Carry the restrictions with the facts, even when the flags appear only on the spreadsheet.
+const pairedKeys = [
+  ...Object.keys(media),
+  'pid',
+  'assessed',
+  'assessmentYear',
+  'multiParcel',
+  'assessmentMatched',
+  'planMatched',
+  'planHasNorth',
+]
+
 export const previewFields = {
   address: '地址',
   unit: 'Unit',
@@ -28,6 +47,7 @@ export const previewFields = {
   features: 'Features',
   remarks: 'Public Remarks',
   view: 'View',
+  ...media,
   pid: 'PID',
   assessed: '评估总额',
   assessmentYear: '评估年',
@@ -113,6 +133,8 @@ export function transactionMode(key, raw) {
 }
 
 function valueOf(key, value) {
+  if (Object.hasOwn(mediaCounts, key))
+    return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined
   if (numbers.has(key)) return numericValue(key, value)
   if (booleans.has(key)) return booleanValue(value)
   if (key === 'assessmentYear') return validAssessmentYear(value) ? value : undefined
@@ -162,12 +184,16 @@ function append(item, key, text) {
     item[key] = [...new Set([...item[key].split(' · '), ...text.split(' · ')])].join(' · ')
 }
 
-const templateOnly = ['ac', 'ocean', 'foreclosure', 'dock', 'development', 'ftna', 'school', 'remarks']
+const templateOnly = new Map(
+  ['ac', 'ocean', 'foreclosure', 'dock', 'development', 'ftna', 'school', 'remarks', 'photoCaption'].map(
+    (key) => [normalizeHeading(key), key],
+  ),
+)
 
 export function fileKey(heading) {
   const label = normalizeHeading(heading)
-  // Only exact lower-case template names or explicit verified aliases carry conclusions.
-  if (templateOnly.includes(label) && heading.trim() !== label) return pageColumns[label]
+  // Only exact template names or explicit public/verified aliases carry these fields.
+  if (templateOnly.has(label) && heading.trim() !== templateOnly.get(label)) return pageColumns[label]
   return Object.hasOwn(fileColumns, label) ? fileColumns[label] : undefined
 }
 
@@ -358,6 +384,7 @@ function statusName(value) {
 }
 
 function sameField(key, a, b) {
+  if (Object.hasOwn(media, key)) return a === b
   if (key === 'status') return statusName(a) === statusName(b)
   if (key === 'city') return sameCity(a, b)
   if (key === 'pid') {
@@ -474,15 +501,21 @@ function addressLookup(batch, count) {
       !sameField('status', original.status, row.status) ||
       !sameCity(original.city, row.city) ||
       original.price !== row.price ||
-      (original.pid && !sameField('pid', original.pid, row.pid)) ||
       ['type', 'beds', 'baths', 'yearBuilt', 'sqft'].some(
         (k) => original[k] != null && row[k] != null && original[k] !== row[k],
       )
     )
       throw new Error(issue)
     byId.delete(id)
-    row.address = original.address
-    if (original.unit) row.unit = original.unit
+    const joined = { ...row, address: original.address }
+    if (original.unit) joined.unit = original.unit
+    for (const key of pairedKeys) {
+      if (original[key] == null) continue
+      if (row[key] != null && !sameField(key, original[key], row[key])) throw new Error(issue)
+      joined[key] = original[key]
+    }
+    if (splitPair(original, joined, row)) throw new Error(issue)
+    return joined
   }
 }
 
@@ -495,7 +528,16 @@ export function parseListings(text, companion) {
   if (table.custom === other.custom)
     throw new Error('请一起选择普通 CSV 和 Real Estate Explorer 的 Custom Export 文件。')
   const [custom, standard] = table.custom ? [table, other] : [other, table]
-  return parseTable(custom, addressLookup(parseTable(standard), custom.data.length))
+  const sheet = parseTable(standard)
+  const result = parseTable(custom, addressLookup(sheet, custom.data.length))
+  for (const key of pairedKeys) {
+    if (sheet.columns.includes(key) && !result.columns.includes(key)) result.columns.push(key)
+    if (sheet.invalidCounts[key]) {
+      result.invalidCounts[key] = (result.invalidCounts[key] || 0) + sheet.invalidCounts[key]
+      result.warnings.push('普通 CSV 有无效的' + fieldLabel(key) + '，请核对原表。')
+    }
+  }
+  return result
 }
 
 function parseTable({ columns: headers, data, custom }, attachAddress) {
@@ -548,10 +590,10 @@ function parseTable({ columns: headers, data, custom }, attachAddress) {
       skipped++
       continue
     }
-    if (attachAddress) attachAddress(row, cells[street])
-    rows.push(row)
+    rows.push(attachAddress ? attachAddress(row, cells[street]) : row)
   }
-  if (attachAddress && skipped) throw new Error('Custom Export 含有无效行，请重新导出后配对。')
+  if (attachAddress && (skipped || invalidCounts.pid))
+    throw new Error('Custom Export 含有无效行或 PID，请重新导出后配对。')
   const { listings, duplicates, conflicts, defaultedMode } = mergeRows(rows)
   if (!listings.length)
     throw new Error('没有可导入的房源。请检查 ML #、每行列数、买租类别和同一行里互相矛盾的字段。')

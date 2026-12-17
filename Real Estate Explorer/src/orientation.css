@@ -64,6 +64,57 @@
 .orientation-tool p[role='alert'] {
   color: #a14112;
 }
+.photo-tray {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #e5e7ee;
+}
+.photo-tray progress {
+  width: 100%;
+  accent-color: #6153dc;
+}
+.photo-tray details {
+  max-height: 110px;
+  overflow: auto;
+}
+.photo-tray summary {
+  color: #a14112;
+  cursor: pointer;
+}
+.photo-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  max-height: 188px;
+  gap: 6px;
+  margin-top: 6px;
+  overflow: auto;
+}
+.photo-tray button {
+  position: relative;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+}
+.photo-tray button[aria-pressed='true'] {
+  border-color: #6153dc;
+  background: #f2f1ff;
+  box-shadow: inset 0 0 0 1px #6153dc;
+}
+.photo-tray img {
+  width: 100%;
+  height: 62px;
+  object-fit: contain;
+}
+.photo-tray small {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #087d73;
+  color: white;
+  font-size: 11px;
+}
 .orientation-tool .orientation-bar {
   margin: 8px 0;
 }

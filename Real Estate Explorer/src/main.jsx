@@ -428,14 +428,23 @@ function App({ s, update, error }) {
                   </span>
                   {busy ? '分析中' : '已分析'} {rows.length} / {source.length} 套 <span>·</span>{' '}
                   {s.batch ? '仅当前批次' : '大温地区 · 示例数据'}
-                  <button className="textbtn verify" disabled={busy} onClick={() => setToolsOpen(true)}>
+                  <button
+                    className="textbtn verify"
+                    disabled={busy}
+                    onClick={() => setToolsOpen('school')}
+                  >
                     <ClipboardCheck size={14} />
                     核实工具
                   </button>
                   {!favorites && !busy && (
-                    <button className="textbtn" onClick={() => show('report')}>
-                      筛选明细
-                    </button>
+                    <>
+                      <button className="textbtn" onClick={() => setToolsOpen('queue')}>
+                        待查清单
+                      </button>
+                      <button className="textbtn" onClick={() => show('report')}>
+                        筛选明细
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -542,7 +551,9 @@ function App({ s, update, error }) {
                 <p>
                   {favorites
                     ? '点击房源图片上的爱心，就能在这里集中查看。'
-                    : '当前只检查了这批房源。试着调整条件，或查看其他分组。'}
+                    : tab === 'all' && stats.unknown > 0
+                      ? '有房源缺少判断依据。请打开「待查清单」查看缺项，或从顶部数据菜单核对字段。'
+                      : '当前只检查了这批房源。试着调整条件，或查看其他分组。'}
                 </p>
                 <button className="btn" onClick={favorites ? resetGroup : () => show('filter')}>
                   {favorites ? '查看房源' : '调整条件'}
@@ -587,6 +598,8 @@ function App({ s, update, error }) {
       {toolsOpen && (
         <Modal title="核实工具" onClose={() => setToolsOpen(false)} kind="toolbox">
           <Tools
+            initialTool={toolsOpen}
+            busy={busy}
             rows={rows}
             visible={visible}
             filters={s.filters}

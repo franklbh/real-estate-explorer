@@ -4,6 +4,7 @@ import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js/lib/zip-core-n
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { scenarios } from '../src/demo.js'
+import { checkReview } from '../tests/review-ui.mjs'
 const b = await chromium.launch({ channel: process.env.REE_CHANNEL || 'chrome', headless: true })
 const context = await b.newContext({ viewport: { width: 1280, height: 780 } })
 const url = 'http://127.0.0.1:4173/'
@@ -111,9 +112,15 @@ try {
   await match(peer.locator('.progress'), '2 / 2')
   await btn('管理数据').click()
   await q('.choice').filter({ hasText: '补充 BC Assessment' }).click()
+  const propertyIds = page.getByLabel('待查 PropertyID')
+  assert.equal(await propertyIds.isVisible(), false)
+  await page.getByText('Paragon Tax 待查 · 2 个 PID').click()
+  assert.equal(await propertyIds.inputValue(), '123456789,123456780')
   await q('dialog textarea').fill(
     'PID,Actual Total,Assessment Year\n123456789,1000000,2026\n123456780,1000000,2026',
   )
+  await match(q('.import-preview p'), /A001.*Unit A/)
+  await match(q('.import-preview p'), /A002.*Unit B/)
   await btn('应用 2 套评估').click()
   await choose(2)
   await match(q('h1'), '1')
@@ -220,7 +227,7 @@ try {
         mimeType: 'text/csv',
         buffer: Buffer.from(csv),
       })
-  const csvHeader = 'ML #,Unit,Address,City,Type,List Price,Beds,Baths,Sq Ft,BB,Status\n'
+  const csvHeader = 'ML #,Unit,Address,City,Type,List Price,Beds,Baths,Sq Ft,BB,Status,PID\n'
   const csvRow = (i) =>
     [
       'D' + i,
@@ -234,6 +241,7 @@ try {
       900,
       i < 30 ? 'BB5' : i < 54 ? 'BB6' : i < 134 ? 'BB1' : '',
       'A',
+      String(i + 1).padStart(9, '0'),
     ].join(',')
   await btn('导入房源').click()
   await upload(csvHeader + Array.from({ length: 333 }, (_, i) => csvRow(i)).join('\n'))
@@ -278,6 +286,11 @@ try {
   await match(q('.address-lookup'), 'Semiahmoo Secondary')
   await match(q('.address-lookup'), 'WHITE ROCK Elementary')
   await match(q('.address-lookup'), '未核实单元')
+  await page.getByLabel('Unit（可选）').clear()
+  await q('.address-lookup select').selectOption('Surrey')
+  await page.getByLabel('门牌和街道').fill('13450 104 Avenue')
+  await match(q('.address-lookup [role=status]'), 'Kwantlen Park Secondary')
+  await match(q('.address-lookup [role=status]'), 'OLD YALE ROAD Elementary')
   await page.getByLabel('核实范围').selectOption('all')
   await btn('朝向').click()
   assert.equal(await q('.tool-row').count(), 40)
@@ -297,6 +310,9 @@ try {
   await lookup.fill('')
   await btn('估值').click()
   await btn('补充评估表').click()
+  await page.getByText('Paragon Tax 待查 · 333 个 PID').click()
+  await page.getByLabel('待查 PID 分组').selectOption({ index: 33 })
+  assert.equal(await propertyIds.inputValue(), '000000331,000000332,000000333')
   await upload('ML #,Actual Total,Assessment Year\nD0,1000000,2026\nD1,1000000,2026\nD2,1000000,2025')
   await btn('应用 3 套评估').click()
   await match(q('.tool-calc'), '试算 334 套 · 可比较 3 套 · 达标 1 套')
@@ -505,6 +521,7 @@ try {
   await match(q('.detail .block'), 'AX1 Air Conditioning')
   await close()
   console.log('PASS · paired Paragon CSV + ZIP, status mismatch recovery and correct unit match')
+  await checkReview({ page, q, btn, match, ask, upload, close })
   assert.deepEqual(errors, [])
   console.log('PASS · widths 320–1440px, no unexpected network requests or browser errors')
 } catch (e) {

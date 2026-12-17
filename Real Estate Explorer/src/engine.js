@@ -420,6 +420,11 @@ const criteria = {
   },
 }
 
+// Scoring, review routing and invalidation of prior decisions share these dependencies.
+export const captionChecks = ['ac', 'ocean']
+const featureChecks = Object.keys(criteria)
+export const textChecks = ['directions', ...featureChecks]
+
 function checkFeature(listing, key) {
   const rule = criteria[key]
   const evidence = []
@@ -431,6 +436,7 @@ function checkFeature(listing, key) {
   for (const [name, raw] of [
     ['Features', listing.features],
     ['View', key === 'ocean' && listing.view],
+    ['公开照片说明', captionChecks.includes(key) && listing.photoCaption],
     ['Public Remarks', listing.remarks],
   ]) {
     if (!raw) continue
@@ -505,6 +511,7 @@ function checkArea(listing, key, expected) {
     actual.replace(level, '') !== requested.replace(level, '')
   const year = school && listing.schoolYear ? '（' + listing.schoolYear + '）' : ''
   const next = school ? '请按门牌和适用学年核对 School Locator。' : '请到市政府核实地块及现行分区。'
+  const pinWarning = school && listing.schoolPinConflict ? listing.info : ''
   return {
     hasLead: !!hint || missingLevel || otherLevel,
     evidence: otherLevel ? hint : value || hint,
@@ -519,13 +526,15 @@ function checkArea(listing, key, expected) {
         : school
           ? 'School Locator'
           : 'Zoning',
-    detail: otherLevel
-      ? value + ' 属于另一学段。' + (hint ? '地图提示 ' + hint + '。' : '') + next
-      : value
-        ? value +
-          year +
-          (missingLevel ? '。未注明小学或中学。' + next : school && !year ? '。请复核适用学年。' : '')
-        : (hint ? '地图提示 ' + hint + '，仅作线索。' : '') + next,
+    detail:
+      (pinWarning ? pinWarning + '。' : '') +
+      (otherLevel
+        ? value + ' 属于另一学段。' + (hint ? '地图提示 ' + hint + '。' : '') + next
+        : value
+          ? value +
+            year +
+            (missingLevel ? '。未注明小学或中学。' + next : school && !year ? '。请复核适用学年。' : '')
+          : (hint ? '地图提示 ' + hint + '，仅作线索。' : '') + next),
   }
 }
 
@@ -627,7 +636,7 @@ export function evaluate(listing, filters = emptyFilters(), overrides = {}) {
   const comparison = assessment(listing, filters.assessmentYear, filters.discount)
   if (filters.discount) special('discount', checkDiscount(listing, comparison))
   if (filters.zone) special('zone', checkArea(listing, 'zone', filters.zone))
-  for (const key of Object.keys(criteria)) if (filters[key]) special(key, checkFeature(listing, key))
+  for (const key of featureChecks) if (filters[key]) special(key, checkFeature(listing, key))
 
   const required = checks.filter(
     (check, index) => index < basicCount || !filters.preferences?.includes(check.key),
@@ -643,7 +652,26 @@ export function evaluate(listing, filters = emptyFilters(), overrides = {}) {
   )
     group = 'unknown'
   else if (required.some((check) => check.status === 'unknown')) group = 'review'
-  return { group, checks, comparison }
+  // Review each missing fact once, even when both ends of a price range need it.
+  const needs = []
+  if (group === 'review' || group === 'unknown') {
+    for (const check of required) {
+      if (check.status === 'yes') continue
+      if (
+        check.key === 'minPrice' ||
+        check.key === 'maxPrice' ||
+        (check.key === 'discount' && comparison.needsPrice)
+      ) {
+        if (!needs.some((c) => c.key === 'price'))
+          needs.push({
+            ...check,
+            key: 'price',
+            label: (listing.mode || filters.mode) === 'rent' ? '月租' : '挂牌价',
+          })
+      } else needs.push(check)
+    }
+  }
+  return { group, checks, comparison, needs }
 }
 
 const removePattern =

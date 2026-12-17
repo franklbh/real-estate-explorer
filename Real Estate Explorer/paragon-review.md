@@ -1,6 +1,6 @@
 # Paragon 5 实测 · 哪些房源会漏掉？
 
-2026-12-16 · 大温 BC Residential · 在会员本人登录的界面中测试
+2026-12-16 · 大温 BC Residential · 在会员本人登录的界面中测试。下方记录保留当日的搜索范围和数字。[2026-12-17 的导入及核实结果](docs/verification.md)使用另外一批 330 套出售公寓。
 
 **最有用的两招**　查朝向时，给没填方向的房源留一组。查空调时，分两次搜，再按 ML # 去重。在同一批 333 套 Richmond 公寓里，第一招能保留 199 套待查房源，第二招比两个条件一起勾多找出 58 套有空调线索的房源。
 
@@ -83,6 +83,8 @@ Ocean 标签命中的两套和文字命中的一套没有重合。文字那套�
 | 独立屋 → Actions → AUTOPROP | 一个样本直接定位到地块，显示卫星图、地块轮廓、Zoning 和报告入口 | 未生成报告，未验证评估值能否批量读取 |
 | Actions → Associated Docs | 两类出售房源都看到了入口 | 未打开附件。数量大于零不能证明内有户型图或北向 |
 
+**12 月 17 日补充。** 在出售公寓的 Spreadsheet 字段选择器中核对了 `Floorplan URL`（`URL 3`）、`Floor Plans Count`（`FlrPlnCt`）、`Associated Document Count`（`Assoc Doc`）、`Picture Count`（`PicCount`）。在 Custom Export 可选字段中也找到了 393 Floorplan URL、399 Associated Document Count、446 Floor Plans Count。这些编号用于在列表中查找字段。本次没有修改模板，只有 `PicCount` 在新下载的普通 CSV 里验证过实际数值。详见[导入步骤](extension-guide.md#同时导入地址和特殊条件)。
+
 ## 估值与挂牌价
 
 会员界面里的独立屋和公寓搜索字段都能看到 Price、Gross Taxes、P.I.D.#，公寓结果表也有 List Price。所查字段里未看到可以直接按挂牌价相对评估价的百分比筛选的选项。SP/LP 和 SP/OLP 比较的是成交价与挂牌价。
@@ -91,10 +93,4 @@ Ocean 标签命中的两套和文字命中的一套没有重合。文字那套�
 
 PropertyID 输入提示允许用逗号分开多个值。当前 Tax Spreadsheet 的字段选择器里没有看到 Actual Total，也没有看到和住宅结果表一样的 CSV 导出入口。未实测多套匹配、跨年度准确性和批量使用许可。客户说“低于估值 15%”时，要先明确比较基准是哪个评估年的 BC Assessment，还是当前市场估价。
 
-## 对 Real Estate Explorer 的建议
-
-先试一个任务。让 Realtor 提出“Richmond 两卧公寓，客厅朝南或东南，户内有冷气”。工具把每条证据放在房源旁边，分开标记“挂牌怎么写”和“还有什么要查”。先按现有条件找出有明确线索的房子，把缺方向、供暖设备可能制冷等情况留给 Realtor 快速核实。
-
-衡量效果时，看节省了多少次手动打开房源，以及有没有漏掉 Realtor 本来会推荐的房子。方向与空调是分开统计的，本次没有计算二者都满足的套数。接入前仍要核实实际 CSV 的内容和 [GVR 数据使用范围](https://member.gvrealtors.ca/en/newsletter/member-update-emails/transitioning-to-webapi-faq-for-vendors-and-developers.html)。
-
-本次未联系客户、保存查询、修改报表或导出数据。普通搜索可能出现在 Paragon 自动维护的最近查询记录中。以上数字只代表这次查询的样本。
+12 月 16 日这批 333 套的方向与空调是分开统计的，未计算二者都满足的套数。当日的搜索测试未联系客户、保存查询、修改报表或导出数据。普通搜索可能出现在 Paragon 自动维护的最近查询记录中。以上数字只代表这次查询的样本。

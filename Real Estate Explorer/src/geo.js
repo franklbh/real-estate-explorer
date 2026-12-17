@@ -219,11 +219,28 @@ function schoolName(record, level) {
   return name.replace(/\s+(Elementary|Secondary)$/i, '') + ' ' + level
 }
 
-function lookup(data, lat, lng, city) {
+// Keep the narrower South Surrey lookup window even with a citywide address
+// index. It limits suggestions, it does not define an MLS community boundary.
+function subareaWarning(lat, lng, city) {
+  if (
+    canonicalCity(city) === 'South Surrey' &&
+    (lng < -122.91 || lng > -122.73 || lat < 49 || lat > 49.067)
+  )
+    return {
+      zoneUncertain: true,
+      info: '位置超出本地 South Surrey 查询范围。请核对社区，或选择 Surrey 按全市门牌查询。',
+    }
+}
+
+function lookup(data, lat, lng, city, address, unit) {
   if (!validPin(lat, lng)) return { info: '缺少有效的经纬度，请按地址核实。' }
+  const warning = subareaWarning(lat, lng, city)
+  if (warning) return warning
   const area = mapCity(city)
+  const point = address ? civicPoint(data, address, city, unit) : null
   const hints = {}
   const notes = []
+  const pinConflicts = []
   const credits = new Set()
   let conflict = false
   function find(key, label) {
@@ -240,6 +257,16 @@ function lookup(data, lat, lng, city) {
     if (reason) {
       if (key.endsWith('-zoning')) hints.zoneUncertain = true
       notes.push(label + reason + '，请核实')
+    }
+    // Check the two points against the same layer, not a distance cutoff.
+    // A building may have several entrances. Only disagreeing, unambiguous
+    // catchments invalidate that level, never a missing civic match alone.
+    if (school && match && point?.lat != null && (point.lat !== lat || point.lng !== lng)) {
+      const civic = intersect(layer, point.lng, point.lat, schoolMargin).match
+      if (civic && civic.SCHOOL_NAME !== match.SCHOOL_NAME) {
+        pinConflicts.push(label)
+        return
+      }
     }
     return match
   }
@@ -263,7 +290,13 @@ function lookup(data, lat, lng, city) {
     hints.elementaryHint = schoolName(elementary, 'Elementary')
     if (hints.elementaryHint) notes.push(hints.elementaryHint)
   }
-  if (secondary || elementary) notes.push('地图未注明学年，请用 School Locator 查门牌')
+  if (pinConflicts.length) {
+    notes.push(
+      '坐标与市府门牌的' + pinConflicts.join('、') + '不一致，请核对位置并按学年查 School Locator',
+    )
+    hints.schoolPinConflict = true
+    hints.zoneUncertain = true
+  } else if (secondary || elementary) notes.push('地图未注明学年，请用 School Locator 查门牌')
   else if (!schoolCovered && credits.size) notes.push('本地学区未匹配，请用 School Locator 查门牌和学年')
 
   if (zones.length > 1) {
@@ -318,16 +351,20 @@ const suffixes = new Map(
     BOULEVARD: 'BLVD',
     CLOSE: 'CL',
     HIGHWAY: 'HWY',
+    PARKWAY: 'PKWY',
+    JUNCTION: 'JCT',
   }),
 )
 
 function civicKey(address) {
+  // The directional suffix is significant (e.g. BOUNDARY DR N / DR S).
   return String(address ?? '')
     .trim()
     .toUpperCase()
     .replace(/\s+/g, ' ')
     .replace(/\.$/, '')
-    .replace(/\b[A-Z]+$/, (word) => suffixes.get(word) || word)
+    .replace(/ (NORTH|EAST|SOUTH|WEST)$/, (_, word) => ' ' + word[0])
+    .replace(/\b[A-Z]+(?= [NESW]$|$)/, (word) => suffixes.get(word) || word)
 }
 
 function indexAddresses({ cities, retrieved }) {
@@ -344,7 +381,7 @@ function indexAddresses({ cities, retrieved }) {
   return { points, retrieved }
 }
 
-function lookupAddress(data, address, city, unit) {
+function civicPoint(data, address, city, unit) {
   const name = mapCity(city)
   if (!address || !['White Rock', 'Surrey'].includes(name)) return {}
   if (!data.civic) return { info: '本地门牌索引未加载，请填写经纬度或按地址核实。' }
@@ -354,6 +391,13 @@ function lookupAddress(data, address, city, unit) {
   const point = data.civic.points.get(name + '|' + civicKey(street))
   if (point === null) return { info: '同一门牌有多个市府坐标，请核实地块后填写经纬度。' }
   if (!point) return {}
+  return subareaWarning(point.lat, point.lng, city) || point
+}
+
+function lookupAddress(data, address, city, unit) {
+  const point = civicPoint(data, address, city, unit)
+  if (point.lat == null) return point
+  const name = mapCity(city)
   const result = lookup(data, point.lat, point.lng, name)
   result.info =
     name +
@@ -385,7 +429,7 @@ export async function loadGeo() {
     }),
   )
   return {
-    lookup: (lat, lng, city) => lookup(data, lat, lng, city),
+    lookup: (lat, lng, city, address, unit) => lookup(data, lat, lng, city, address, unit),
     lookupAddress: (address, city, unit) => lookupAddress(data, address, city, unit),
     links,
   }

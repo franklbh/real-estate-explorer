@@ -7,6 +7,8 @@ import {
   ChevronRight,
   ExternalLink,
   Upload,
+  ClipboardCheck,
+  Download,
 } from 'lucide-react'
 import { assessment, assessmentDetail } from './assessment.js'
 import {
@@ -18,9 +20,11 @@ import {
 } from './engine.js'
 import { links } from './geo.js'
 import { landReview } from './land.js'
-import { money } from './model.js'
+import { money, sheet, download, mediaSummary } from './model.js'
+import { reviewQueue } from './review.js'
 
 const tools = {
+  queue: ['清单', ClipboardCheck],
   school: ['学区', BookOpen],
   directions: ['朝向', Compass],
   discount: ['估值', Calculator],
@@ -39,12 +43,13 @@ function AddressLookup({ geo }) {
   const locator = links(city).find((l) => l.title.includes('School'))
   return (
     <details className="address-lookup">
-      <summary>单查门牌 · White Rock 和部分 South Surrey</summary>
+      <summary>单查门牌 · White Rock 和 Surrey（含 South Surrey）</summary>
       <div className="fields filter-fields">
         <label className="field">
           城市
           <select value={city} onChange={(e) => changeCity(e.target.value)}>
             <option>White Rock</option>
+            <option>Surrey</option>
             <option>South Surrey</option>
           </select>
         </label>
@@ -115,11 +120,11 @@ function inspect(row, tool, filters, percent, year) {
             : dir.source === 'Exposure'
               ? '仅 Exposure'
               : dir.label,
-      detail: dir.detail,
+      detail: [mediaSummary(row), dir.detail].filter(Boolean).join(' · '),
       pending,
     }
   }
-  const disagreement = mapDisagrees(row, tool)
+  const disagreement = mapDisagrees(row, tool) || (tool === 'school' && row.schoolPinConflict)
   if (tool === 'zone') {
     const land = landReview(row)
     return {
@@ -142,7 +147,11 @@ function inspect(row, tool, filters, percent, year) {
             ? '地图初筛'
             : '待核实',
     detail:
-      [row.school && row.school + ' · ' + (row.schoolYear || '缺学年'), hints && '地图提示 ' + hints]
+      [
+        row.school && row.school + ' · ' + (row.schoolYear || '缺学年'),
+        hints && '地图提示 ' + hints,
+        row.schoolPinConflict && row.info,
+      ]
         .filter(Boolean)
         .join('。') ||
       row.info ||
@@ -151,16 +160,29 @@ function inspect(row, tool, filters, percent, year) {
   }
 }
 
-export default function Tools({ rows, visible, filters, geo, open, join, apply, demo }) {
-  const [tool, select] = useState('school')
-  const [all, setAll] = useState(false)
+export default function Tools({
+  initialTool,
+  rows,
+  visible,
+  filters,
+  geo,
+  open,
+  join,
+  apply,
+  demo,
+  busy,
+}) {
+  const [tool, select] = useState(initialTool)
+  const [all, setAll] = useState(initialTool === 'queue')
   const [pending, setPending] = useState(false)
+  const [tag, setTag] = useState('')
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(40)
   const [percent, setPercent] = useState(filters.discount || 15)
   const [year, setYear] = useState(filters.assessmentYear || 0)
   const source = all ? rows : visible
   const discount = tool === 'discount'
+  const queue = tool === 'queue'
   const proposed = withAssessmentScope({
     ...filters,
     discount: percent,
@@ -172,13 +194,25 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
     (!percent || percent <= 0 || percent > 100
       ? '请填大于 0 且不超过 100 的百分比。'
       : validateFilters(proposed))
-  const items = useMemo(
-    () => (issue ? [] : source.map((row) => ({ row, ...inspect(row, tool, filters, percent, year) }))),
-    [issue, source, tool, filters, percent, year],
+  const { items, counts, shortcuts } = useMemo(
+    () =>
+      queue
+        ? reviewQueue(source)
+        : {
+            items: issue
+              ? []
+              : source.map((row) => ({ row, ...inspect(row, tool, filters, percent, year) })),
+          },
+    [queue, issue, source, tool, filters, percent, year],
   )
   const search = canonicalCity(query).toLowerCase()
+  const chooseTag = (name) => {
+    setTag(name)
+    setLimit(40)
+  }
   const filtered = items.filter(
-    ({ row, pending: needs }) =>
+    ({ row, pending: needs, tags }) =>
+      (!queue || !tag || tags.includes(tag)) &&
       (!pending || needs) &&
       (!search ||
         [row.id, row.address, row.city, canonicalCity(row.city)]
@@ -198,6 +232,8 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
             aria-pressed={tool === key}
             onClick={() => {
               select(key)
+              if (key === 'queue') setAll(true)
+              setTag('')
               setPending(false)
               setLimit(40)
             }}
@@ -213,6 +249,7 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
           value={all ? 'all' : 'visible'}
           onChange={(e) => {
             setAll(e.target.value === 'all')
+            setTag('')
             setLimit(40)
           }}
         >
@@ -221,6 +258,35 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
         </select>
         <span>{demo ? '虚构示例' : '本地批次'}</span>
       </div>
+      {queue && (
+        <>
+          <p>只列必需条件待查或有冲突的房源，包含「暂无资料」。图纸和照片数量仅供参考。</p>
+          {shortcuts.length > 0 && (
+            <div className="task-shortcuts">
+              {shortcuts.map((name) => (
+                <button
+                  className="btn"
+                  key={name}
+                  aria-pressed={tag === name}
+                  onClick={() => chooseTag(tag === name ? '' : name)}
+                >
+                  {name} · {counts.get(name)} 套
+                </button>
+              ))}
+            </div>
+          )}
+          <select aria-label="待查项目" value={tag} onChange={(e) => chooseTag(e.target.value)}>
+            <option value="">全部待查 · {items.length} 套</option>
+            {tag && !counts.has(tag) && <option value={tag}>{tag} · 0 套</option>}
+            {[...counts].map(([name, count]) => (
+              <option key={name} value={name}>
+                {name} · {count} 套
+              </option>
+            ))}
+          </select>
+          <small>一套可能有多个待查项目。下方搜索只筛选当前清单。</small>
+        </>
+      )}
       {tool === 'school' && (
         <>
           <p>地图只作线索。点房源核对门牌、学年和学校。</p>
@@ -289,10 +355,21 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
           显示 {filtered.length} / {source.length} 套
         </b>
         <span className="space" />
-        <label className="row">
-          <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} />
-          只看需复查
-        </label>
+        {queue ? (
+          <button
+            className="textbtn"
+            disabled={busy || !filtered.length}
+            onClick={() => download(sheet(filtered.map(({ row }) => row)), 'verification.csv')}
+          >
+            <Download size={14} />
+            导出清单
+          </button>
+        ) : (
+          <label className="row">
+            <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} />
+            只看需复查
+          </label>
+        )}
       </div>
       {filtered.slice(0, limit).map(({ row, label, detail, comparison }) => (
         <button

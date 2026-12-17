@@ -1,4 +1,4 @@
-// Build small local civic-address indexes. No queries depend on listing data.
+// Build local civic-address indexes. No queries depend on listing data.
 import { writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 
@@ -11,23 +11,20 @@ const areas = [
     fields: ['Addr_No', 'Street'],
     filter: { where: '1=1' },
     pageSize: 1000,
+    maxCount: 25000,
   },
   {
     name: 'Surrey',
     source: 'https://gisservices.surrey.ca/arcgis/rest/services/OpenData/MapServer/138',
     license: 'https://opendata-surrey.hub.arcgis.com/pages/55089a19491a4fe59a41e059fd8af708',
     fields: ['HOUSE_NO', 'GCROADS'],
-    filter: {
-      where: "ADDRESS_TYPE2='Standard Address' AND STATUS='Constructed'",
-      geometryType: 'esriGeometryEnvelope',
-      geometry: '-122.91,49.0,-122.73,49.067',
-      inSR: 4326,
-    },
+    filter: { where: "ADDRESS_TYPE2='Standard Address' AND STATUS='Constructed'" },
     pageSize: 2000,
+    maxCount: 125000,
   },
 ]
 
-async function collect({ name, source, license, fields, filter, pageSize }) {
+async function collect({ name, source, license, fields, filter, pageSize, maxCount }) {
   async function query(parameters) {
     const url = source + '/query?' + new URLSearchParams({ ...filter, f: 'json', ...parameters })
     const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
@@ -37,7 +34,8 @@ async function collect({ name, source, license, fields, filter, pageSize }) {
     return data
   }
   const { count } = await query({ returnCountOnly: true })
-  if (!count || count > 25000) throw Error('Review address scope for ' + name)
+  if (!Number.isSafeInteger(count) || count <= 0 || count > maxCount)
+    throw Error('Review address scope for ' + name)
   const ids = new Set(),
     points = []
   while (ids.size < count) {

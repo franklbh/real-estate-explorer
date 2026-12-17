@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { loadGeo, links } from '../src/geo.js'
 import { parseListings } from '../src/import.js'
-import { initial, scoreRow } from '../src/model.js'
+import { initial, scoreRow, sheet } from '../src/model.js'
 import { landReview } from '../src/land.js'
 
 async function loadWith(t, getFile) {
@@ -189,6 +189,87 @@ test('CSV → unit-aware address → separate school hints, never an automatic d
   const wrong = scoreRow(raw, state, geo)
   assert.equal(wrong.zoneHint, undefined)
   assert.match(wrong.info, /城市不符/)
+  assert.equal(globalThis.fetch.mock.callCount(), 7)
+})
+
+test('Surrey citywide imports resolve beyond the South Surrey window, never across subareas', async (t) => {
+  const geo = await loadWith(t, (path) => readFile(new URL('../public' + path, import.meta.url)))
+  const csv = [
+    'ML #,Address,Unit,City,mode',
+    'DEMO-CITY,13450 104 Avenue,,Surrey,sale',
+    'DEMO-SUITE,203-13450 104 Ave,203,素里,sale',
+    'DEMO-WRONG,203-13450 104 Ave,204,Surrey,sale',
+    'DEMO-SOUTH,13450 104 Ave,,South Surrey,sale',
+    'DEMO-BOUNDARY,15734 100 Ave,,Surrey,sale',
+    'DEMO-DUPLICATE,10620 150 St,,Surrey,sale',
+  ].join('\n')
+  const state = initial(null)
+  state.filters.school = 'Kwantlen Park Secondary'
+  const batch = parseListings(csv)
+  assert.equal(batch.skipped, 1)
+  assert.equal(batch.invalidCounts.unit, 1)
+  assert.ok(!batch.listings.some((row) => row.id === 'DEMO-WRONG'))
+  const [city, suite, south, edge, duplicate] = batch.listings.map((r) => scoreRow(r, state, geo))
+  const wrong = geo.lookupAddress('203-13450 104 Ave', 'Surrey', '204')
+  for (const row of [city, suite]) {
+    assert.equal(row.schoolHint, 'Kwantlen Park Secondary')
+    assert.equal(row.elementaryHint, 'OLD YALE ROAD Elementary')
+    assert.equal(row.school, undefined)
+    assert.equal(row.group, 'review')
+  }
+  assert.match(suite.info, /未核实单元/)
+  assert.match(wrong.info, /单元号与地址不一致/)
+  assert.match(south.info, /超出本地 South Surrey/)
+  assert.match(edge.info, /中学学区临近边界.*小学学区临近边界/)
+  assert.match(duplicate.info, /多个市府坐标/)
+  for (const row of [wrong, south, edge, duplicate]) {
+    assert.equal(row.schoolHint, undefined)
+    assert.equal(row.elementaryHint, undefined)
+  }
+  assert.equal(geo.lookup(city.lat, city.lng, '南素里').schoolHint, undefined)
+  assert.equal(
+    geo.lookupAddress('12377 Boundary Drive South', 'Surrey').schoolHint,
+    'Tamanawis Secondary',
+  )
+  assert.equal(geo.lookupAddress('12377 Boundary Dr N', 'Surrey').lat, undefined)
+  assert.equal(geo.lookupAddress('12377 Boundary Dr', 'Surrey').lat, undefined)
+  assert.equal(globalThis.fetch.mock.callCount(), 7)
+})
+
+test('same-city coordinates and unique civic points must agree independently by school level', async (t) => {
+  const geo = await loadWith(t, (path) => readFile(new URL('../public' + path, import.meta.url)))
+  const [raw] = parseListings(
+    'ML #,Address,Unit,City,lat,lng\nDEMO-PIN,301-14970 Marine Dr,301,White Rock,49.0261,-122.8112',
+  ).listings
+  const state = initial(null)
+  state.filters.school = 'Semiahmoo Secondary'
+  const row = scoreRow(raw, state, geo)
+  assert.equal(row.schoolPinConflict, true)
+  assert.equal(row.elementaryHint, undefined)
+  assert.equal(row.schoolHint, 'Semiahmoo Secondary')
+  assert.equal(row.group, 'review')
+  assert.match(row.info, /坐标与市府门牌的小学学区不一致/)
+  assert.match(sheet([row]), /坐标与市府门牌的小学学区不一致/)
+  assert.doesNotMatch(row.info, /THRIFT/)
+
+  const both = geo.lookup(49.17027, -122.832383, 'Surrey', '13450 104 Ave')
+  assert.equal(both.schoolPinConflict, true)
+  assert.equal(both.schoolHint, undefined)
+  assert.equal(both.elementaryHint, undefined)
+  assert.equal(both.zoneHint, undefined)
+  assert.equal(both.zoneUncertain, true)
+  assert.match(both.info, /中学学区、小学学区不一致/)
+
+  // Replacing a wrong pin restores the hints. Slightly different positions
+  // within the same catchments do not create a conflict.
+  state.facts[row.uid] = { lat: 49.0217, lng: -122.80744 }
+  const corrected = scoreRow({ ...raw, schoolPinConflict: true }, state, geo)
+  assert.equal(corrected.schoolPinConflict, undefined)
+  assert.equal(corrected.elementaryHint, 'WHITE ROCK Elementary')
+  assert.equal(corrected.schoolHint, 'Semiahmoo Secondary')
+  const missing = geo.lookup(49.17027, -122.832383, 'Surrey', 'Invalid')
+  assert.equal(missing.schoolPinConflict, undefined)
+  assert.equal(missing.schoolHint, 'Queen Elizabeth Secondary')
   assert.equal(globalThis.fetch.mock.callCount(), 7)
 })
 

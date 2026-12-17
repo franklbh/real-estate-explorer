@@ -16,12 +16,11 @@ export function assessmentModeIssue(mode) {
   return ''
 }
 
-function assessmentIssue(r, year, total, price) {
+function assessmentIssue(r, year, total) {
   const issue = assessmentModeIssue(r.mode)
   if (issue) return issue
   if (r.assessmentMatched === false || r.multiParcel) return '请核实同一物业、Unit 和地块。'
   if (total === null) return '缺少有效的评估总额。'
-  if (price === null) return '缺少有效的挂牌价。'
   if (!validAssessmentYear(r.assessmentYear)) return '缺少评估年份。'
   if (year && Number(year) !== Number(r.assessmentYear))
     return '评估年份不符，请核对 ' + year + ' 年数据。'
@@ -41,8 +40,9 @@ function priceLimit(totalCents, rate) {
 export function assessment(r, year, threshold = 0) {
   const total = hundredths(r.assessed)
   const price = hundredths(r.price)
-  const issue = assessmentIssue(r, year, total, price)
+  const issue = assessmentIssue(r, year, total)
   if (issue) return { gap: null, issue, threshold }
+  if (price === null) return { gap: null, issue: '缺少有效的挂牌价。', threshold, needsPrice: true }
   const difference = total - price
   const amount = difference / 100
   const gap = (difference * 100) / total

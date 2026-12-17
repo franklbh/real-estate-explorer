@@ -2,10 +2,58 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeftRight, Compass, ImagePlus, Minus, Plus, Undo2, X } from 'lucide-react'
 import { dirs as labels } from './model.js'
 import { measureDirection } from './orientation.js'
+import { inspectPhoto, validatePhoto } from './planPhotos.js'
 import './orientation.css'
 
+const maxPhotos = 60
 const percent = (value) => value * 100 + '%'
 const clamp = (n) => Math.max(0, Math.min(1, n))
+
+function PhotoTray({ tray, selected, onSelect }) {
+  const { total, photos, failures } = tray
+  const done = photos.length + failures.length
+  const likely = photos.filter((p) => p.likelyPlan).length
+  return (
+    <div className="photo-tray">
+      <div aria-live="polite">
+        已检查 {done} / {total} 张 · 疑似图纸 {likely} 张 · 失败 {failures.length} 张
+      </div>
+      {failures.length > 0 && (
+        <details>
+          <summary>查看失败原因</summary>
+          {failures.map((failure) => (
+            <p key={failure}>{failure}</p>
+          ))}
+        </details>
+      )}
+      {done < total ? (
+        <progress value={done} max={total} />
+      ) : !photos.length ? (
+        <p>没有可读取的图片，请重新选择。</p>
+      ) : (
+        <>
+          <p>{likely ? '疑似图纸排在前面。' : '未发现明显图纸。'}点任意图片查看原图。</p>
+          <div className="photo-choices">
+            {photos.map((photo) => (
+              <button
+                type="button"
+                key={photo.index}
+                aria-label={'图片 ' + photo.index + (photo.likelyPlan ? ' · 疑似图纸' : '')}
+                aria-pressed={selected === photo.index}
+                onClick={() => selected !== photo.index && onSelect(photo)}
+              >
+                <img src={photo.thumbnail} alt="" />
+                图片 {photo.index}
+                {photo.likelyPlan && <small>疑似图纸</small>}
+              </button>
+            ))}
+          </div>
+          {selected && <p>正在查看图片 {selected}。换图会清除当前标记。</p>}
+        </>
+      )}
+    </div>
+  )
+}
 
 function Arrow({ start, end, color, id }) {
   if (!start) return null
@@ -30,7 +78,10 @@ export default function Orientation({ yard = false, onApply }) {
   const id = useId()
   const picker = useRef(null)
   const image = useRef(null)
-  const [url, setUrl] = useState('')
+  const scan = useRef(0)
+  const [tray, setTray] = useState(null)
+  const [selected, setSelected] = useState(null)
+  const url = selected?.url
   const [size, setSize] = useState(null)
   const [points, setPoints] = useState([])
   const [error, setError] = useState('')
@@ -48,16 +99,27 @@ export default function Orientation({ yard = false, onApply }) {
 
   useEffect(
     () => () => {
+      scan.current++
+    },
+    [],
+  )
+  useEffect(
+    () => () => {
       if (url) URL.revokeObjectURL(url)
     },
     [url],
   )
 
-  function reset(next = '') {
-    setUrl(next)
+  function reset(photo) {
+    setSelected(photo ? { url: URL.createObjectURL(photo.file), index: photo.index } : null)
     setSize(null)
     redraw([])
     setZoom(1)
+  }
+  function cancel() {
+    scan.current++
+    setTray(null)
+    reset()
   }
   function redraw(next) {
     setPoints(next)
@@ -69,16 +131,36 @@ export default function Orientation({ yard = false, onApply }) {
     next.splice(offset, 2, points[offset + 1], points[offset])
     redraw(next)
   }
-  function choose(event) {
-    const file = event.target.files?.[0]
-    if (!file) return
+  async function choose(event) {
+    const files = Array.from(event.target.files)
+    const total = files.length
+    if (!total) return
     event.target.value = ''
-    if (!/^image\/(?:png|jpeg|webp)$/.test(file.type)) {
-      reset()
-      setError('请选择 PNG、JPG 或 WebP 图片。PDF 可先截取图纸。')
-      return
+    cancel()
+    if (total > maxPhotos) return setError('一次最多选择 ' + maxPhotos + ' 张图片，请分批选择。')
+    const current = scan.current
+    const photos = [],
+      failures = []
+    const update = () => setTray({ total, photos: [...photos], failures: [...failures] })
+    if (total > 1) update()
+    // Decode one original at a time. Stop if closed or another selection replaced this one.
+    for (const [i, file] of files.entries()) {
+      try {
+        if (total === 1) {
+          validatePhoto(file)
+          return reset({ file })
+        }
+        const preview = await inspectPhoto(file)
+        if (current !== scan.current) return
+        photos.push({ ...preview, index: i + 1, file })
+      } catch (err) {
+        if (current !== scan.current) return
+        if (total === 1) return setError(err.message)
+        failures.push('图片 ' + (i + 1) + ' · ' + err.message)
+      }
+      if (i === total - 1) photos.sort((a, b) => b.likelyPlan - a.likelyPlan)
+      update()
     }
-    reset(URL.createObjectURL(file))
   }
   function mark(event) {
     if (!size || result || event.detail > 1) return
@@ -126,23 +208,25 @@ export default function Orientation({ yard = false, onApply }) {
           ref={picker}
           hidden
           type="file"
+          multiple
           accept="image/jpeg,image/png,image/webp"
           onChange={choose}
         />
         <button type="button" onClick={() => picker.current.click()}>
           <ImagePlus size={14} />
-          {url ? '换图' : '选择本机图片'}
+          {url || tray ? '换图' : '选择本机图片'}
         </button>
-        {url && (
-          <button type="button" aria-label="取消测向" title="取消测向" onClick={() => reset()}>
+        {(url || tray) && (
+          <button type="button" aria-label="取消测向" title="取消测向" onClick={cancel}>
             <X size={15} />
           </button>
         )}
       </div>
       <p>
-        请核对同一{subject}的{yard ? '地块图' : '户型图'}。先标图中北向，再标
-        {yard ? '后院方向' : '主窗向外的方向'}。图片仅在本机打开。
+        请确认图片都属于同一{yard ? '地块' : ' Unit'}。仅选已获授权的图片，最多 {maxPhotos} 张，每张 15
+        MB 以内。图片仅在本机查看。设备和景观照片只能提供线索，不能确认户内制冷或海景。
       </p>
+      {tray && <PhotoTray tray={tray} selected={selected?.index} onSelect={reset} />}
       {url && (
         <>
           <div className="orientation-bar">
@@ -196,13 +280,15 @@ export default function Orientation({ yard = false, onApply }) {
                 src={url}
                 alt={yard ? '本机地块图' : '本机户型图'}
                 draggable="false"
-                onLoad={(event) =>
+                onLoad={(event) => {
+                  if (image.current !== event.currentTarget) return
                   setSize({
                     width: event.currentTarget.naturalWidth,
                     height: event.currentTarget.naturalHeight,
                   })
-                }
-                onError={() => {
+                }}
+                onError={(event) => {
+                  if (image.current !== event.currentTarget) return
                   reset()
                   setError('无法读取图片，请重新选择。')
                 }}
@@ -242,8 +328,8 @@ export default function Orientation({ yard = false, onApply }) {
                   type="button"
                   className="orientation-apply"
                   onClick={() => {
-                    onApply(result.direction)
-                    reset()
+                    onApply(result.direction, selected.index)
+                    cancel()
                   }}
                 >
                   确认同一{subject}与北向，采用{target}朝{labels[result.direction]} · {result.direction}

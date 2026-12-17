@@ -1,13 +1,91 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseListings } from '../src/import.js'
-import { prepareTaxJoin, taxTemplate } from '../src/taxJoin.js'
+import { prepareTaxJoin, taxBatch, taxTemplate } from '../src/taxJoin.js'
 
 const listings = parseListings(
   'ML #,P.I.D.#,Address\nR1,001-002-003,100 Example\nR2,004005006,200 Example\nR3,,300 Example',
 ).listings
 const header = 'ML #,PropertyID,Actual Totals,Assessment Year,Multi Parcel\n'
 const apply = (rows, batch = listings) => prepareTaxJoin(batch, header + rows)
+
+test('Paragon Tax list includes only unique sale PIDs with unfinished assessments', () => {
+  const batch = parseListings(
+    [
+      'ML #,PID,mode,Actual Total,Assessment Year,Multi Parcel,Assessment Matched',
+      'A,001-002-003,sale,,,,',
+      'B,004005006,sale,1000000,,,',
+      'C,007 008 009,sale,,2026,,',
+      'D,010011012,sale,900000,2025,,',
+      'E,013014015,rent,,,,',
+      'F,016017018,unknown,,,,',
+      'G,000000000,sale,,,,',
+      'H,019020021,sale,,,yes,',
+      'I,022023024,sale,,,,false',
+      'J,025026027,sale,,,,',
+      'K,025-026-027,sale,700000,2026,,',
+      'L,,sale,,,,',
+      'M,028029030,sale,,,,',
+      'N,028-029-030,rent,,,,',
+    ].join('\n'),
+  ).listings
+  const before = structuredClone(batch)
+  const lookup = taxBatch(batch)
+  assert.deepEqual(lookup.pendingPids, ['001002003', '004005006', '007008009'])
+  const data = lookup.pendingPids.map((pid) => ',' + pid + ',1000000,2026,No').join('\n')
+  const result = lookup.preview(header + data)
+  assert.deepEqual(result.issues, [])
+  assert.deepEqual(
+    result.patches.map((r) => r.id),
+    ['A', 'B', 'C'],
+  )
+  assert.deepEqual(batch, before)
+  const updated = batch.map((r) => ({ ...r, ...result.patches.find((p) => p.id === r.id) }))
+  assert.deepEqual(taxBatch(updated).pendingPids, [])
+  assert.equal(lookup.preview(header + 'L,,999000,2026,').patches.length, 1)
+})
+
+test('PID-only lookups cannot bypass ambiguous ML # or a conflicting Unit in the batch', () => {
+  const batch = taxBatch([
+    { id: 'A', pid: '001002003', mode: 'sale' },
+    { id: 'a', pid: '004005006', mode: 'sale' },
+    { id: 'B', pid: '007008009', mode: 'sale', unit: '3', address: '2-100 Test St' },
+  ])
+  assert.deepEqual(batch.pendingPids, [])
+  const result = batch.preview(header + ',001002003,900000,2026,\n,007008009,800000,2026,')
+  assert.deepEqual(result.patches, [])
+  assert.match(result.issues[0].reason, /不唯一/)
+  assert.match(result.issues[1].reason, /Unit/)
+})
+
+test('a repeated building PID stays ambiguous without blocking a different property', () => {
+  const repeated = Array.from({ length: 330 }, (_, i) => ({
+    id: 'TEST-' + i,
+    unit: String(i + 1),
+    pid: '001-002-003',
+    mode: 'sale',
+  }))
+  const batch = taxBatch([...repeated, { id: 'SAFE', mode: 'sale', pid: '004005006' }])
+  const result = batch.preview(
+    header + ',001002003,930000,2026,\n'.repeat(repeated.length) + ',004005006,820000,2026,',
+  )
+  assert.deepEqual(batch.pendingPids, ['004005006'])
+  assert.equal(result.issues.length, repeated.length)
+  assert.deepEqual(result.patches, [{ id: 'SAFE', assessed: 820000, assessmentYear: '2026' }])
+})
+
+test('each preview retains the correct unit after reordering, skipping and a second paste', () => {
+  const batch = taxBatch(
+    parseListings('ML #,PID,Unit,Address\nA,001002003,201,100 Test St\nB,004005006,202,100 Test St')
+      .listings,
+  )
+  const result = batch.preview(header + ',004005006,820000,2026,\n,001002003,120000,2026,Yes')
+  assert.equal(result.issues.length, 1)
+  assert.equal(result.patches.length, 1)
+  assert.equal(batch.addressOf(result.patches[0].id), '#202 · 100 Test St')
+  const second = batch.preview(header + 'a,,900000,2026,')
+  assert.equal(batch.addressOf(second.patches[0].id), '#201 · 100 Test St')
+})
 
 test('separate CSV can join by PID, ML # or both without mutating current records', () => {
   const result = apply(',001002003,"$1,100,000",2026,No\nR2,004-005-006,800000,2025,0\nR3,,650000,2026,')

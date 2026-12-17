@@ -41,11 +41,8 @@ export function report(rows, filters, isDemo) {
           row,
         )
     } else if (row.group === 'review') {
-      for (const c of row.checks) {
-        if (!['unknown', 'conflict'].includes(c.status) || filters.preferences.includes(c.key)) continue
-        if (c.key === 'maxPrice' || c.key === 'minPrice') addGroup(pending, 'price', '挂牌价', row)
-        else addGroup(pending, c.key, c.key === 'school' ? names.school : c.label, row)
-      }
+      for (const c of row.needs)
+        addGroup(pending, c.key, c.key === 'school' ? names.school : c.label, row)
     }
   }
   const scope = [
