@@ -1,5 +1,6 @@
 import Papa from 'papaparse'
 import { directions, fileColumns, normalizeHeading, pageColumns } from '../extension/columns.js'
+import { validYear } from './year.js'
 
 const featureTags = {
   AX1: 'Air Conditioning',
@@ -22,7 +23,17 @@ const booleans = new Set([
   'assessmentMatched',
   'multiParcel',
 ])
-const numbers = new Set(['price', 'beds', 'baths', 'sqft', 'lotSqft', 'assessed', 'lat', 'lng'])
+const numbers = new Set([
+  'price',
+  'yearBuilt',
+  'beds',
+  'baths',
+  'sqft',
+  'lotSqft',
+  'assessed',
+  'lat',
+  'lng',
+])
 const categories = {
   condo: /^(?:apartment(?:\s*\/\s*condo)?|aptu|apt|condo(?:minium)?|公寓)$/i,
   house:
@@ -40,6 +51,7 @@ export function booleanValue(value) {
 }
 
 export function numericValue(key, value) {
+  if (key === 'yearBuilt') return validYear(value) || undefined
   const raw = ['sqft', 'lotSqft'].includes(key)
     ? value.replace(/\s*(?:sq\.?\s*ft\.?|ft²)$/i, '')
     : ['price', 'assessed'].includes(key)
@@ -114,7 +126,7 @@ function readRow(cells, keys, invalid, rentIndex) {
     }
     const value = valueOf(key, raw)
     if (value === undefined) {
-      invalid.add(key)
+      invalid.add(key === 'yearBuilt' ? '建造年份 (yearBuilt)' : key)
       if (key === 'multiParcel' || key === 'assessmentMatched') item.assessmentMatched = false
     } else if (['features', 'view', 'exposure', 'rear'].includes(key)) append(item, key, value)
     else if (item[key] === undefined) item[key] = value
@@ -164,7 +176,14 @@ export function parseListings(text) {
     throw new Error('缺少 ML # 列。请连同表头一起复制，保留每套房源的 MLS 编号。')
   if (keys.filter((key) => key === 'id').length > 1)
     throw new Error('发现多列 MLS 编号，请只保留一列 ML #。')
-  for (const field of ['pid', 'assessed', 'assessmentYear', 'multiParcel', 'assessmentMatched']) {
+  for (const field of [
+    'pid',
+    'yearBuilt',
+    'assessed',
+    'assessmentYear',
+    'multiParcel',
+    'assessmentMatched',
+  ]) {
     if (keys.filter((key) => key === field).length > 1)
       throw new Error('同一字段重复出现，请只保留一列 ' + field + '。')
   }

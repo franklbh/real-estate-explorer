@@ -26,8 +26,9 @@ import {
   LandPlot,
   Blocks,
   History,
+  CalendarDays,
 } from 'lucide-react'
-import { emptyFilters } from './engine.js'
+import { emptyFilters, validateFilters, withMode } from './engine.js'
 import { scenarios } from './demo.js'
 import { parseListings } from './import.js'
 import {
@@ -47,7 +48,10 @@ export const icons = {
   cities: MapPin,
   type: Building2,
   mode: House,
+  minPrice: Tag,
   maxPrice: Tag,
+  minYear: CalendarDays,
+  maxYear: CalendarDays,
   beds: BedDouble,
   baths: Bath,
   directions: Compass,
@@ -95,18 +99,27 @@ export function Modal({ title, children, onClose, kind = '', sub }) {
     </dialog>
   )
 }
-export function ChatPanel({ s, go, send, show, remove, reset, stats, busy, close }) {
+export function ChatPanel({ s, go, send, show, remove, reset, analysis, busy, close }) {
   const [input, set] = useState(''),
+    [scope, setScope] = useState('auto'),
     body = useRef(null),
     field = useRef(null)
   const keys = activeKeys(s.filters),
     f = s.filters
   useEffect(() => {
-    if (body.current) body.current.scrollTop = s.chat.length > 1 ? body.current.scrollHeight : 0
+    const panel = body.current
+    if (panel) {
+      const latest = panel.querySelector('.exchange:last-of-type')
+      panel.scrollTop =
+        s.chat.length > 1 && latest
+          ? panel.scrollTop + latest.getBoundingClientRect().top - panel.getBoundingClientRect().top
+          : 0
+    }
   }, [s.chat])
   function submit() {
     if (!input.trim()) return
-    send(input.trim())
+    send(input.trim(), scope)
+    setScope('auto')
     set('')
     field.current?.focus()
   }
@@ -125,6 +138,7 @@ export function ChatPanel({ s, go, send, show, remove, reset, stats, busy, close
           aria-label="新搜索"
           onClick={() => {
             set('')
+            setScope('auto')
             reset()
           }}
         >
@@ -147,20 +161,49 @@ export function ChatPanel({ s, go, send, show, remove, reset, stats, busy, close
             <div className="answer">
               <Sparkles size={16} />
               <div>
-                {c.error ||
-                  (i === s.chat.length - 1 ? (
-                    busy ? (
-                      '正在检查这批房源…'
-                    ) : (
-                      <>
-                        找到 <strong>{stats.match}</strong> 套符合要求，另有{' '}
-                        <strong>{stats.review}</strong> 套待核实。
-                        {stats.unknown > 0 ? '还有 ' + stats.unknown + ' 套缺少资料。' : ''}
-                      </>
-                    )
-                  ) : (
-                    c.result || '已更新筛选条件。'
-                  ))}
+                {c.kind === 'new' && <strong>新搜索 · </strong>}
+                {c.kind === 'refine' && <strong>继续调整 · </strong>}
+                <span className={c.error ? 'warning' : ''}>
+                  {c.error ||
+                    (i !== s.chat.length - 1
+                      ? c.result || '已更新筛选条件。'
+                      : busy
+                        ? '正在检查这批房源…'
+                        : c.explain
+                          ? analysis.explanation
+                          : analysis.counts)}
+                </span>
+                {c.error ? (
+                  <button
+                    className="textbtn replay"
+                    onClick={() => {
+                      set(c.text)
+                      setScope('auto')
+                      field.current.focus()
+                    }}
+                  >
+                    修改这句话
+                  </button>
+                ) : (
+                  !c.explain &&
+                  c.kind !== 'edit' &&
+                  (!c.kind || i < s.chat.length - 1) && (
+                    <button
+                      className="textbtn replay"
+                      onClick={() => {
+                        send(c.text, 'new')
+                        setScope('auto')
+                      }}
+                    >
+                      只用这句话新搜
+                    </button>
+                  )
+                )}
+                {c.explain && i === s.chat.length - 1 && !busy && (
+                  <button className="textbtn replay" onClick={() => show('report')}>
+                    按原因查看房源
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -247,7 +290,17 @@ export function ChatPanel({ s, go, send, show, remove, reset, stats, busy, close
             }}
           />
           <div className="row">
-            <small>中 / EN · 本地规则解析</small>
+            <select
+              className="scope"
+              aria-label="搜索方式"
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+            >
+              <option value="auto">自动判断</option>
+              <option value="new">新搜索</option>
+              <option value="refine">继续调整</option>
+            </select>
+            <small>中 / EN · 本地规则</small>
             <div className="space" />
             <button type="submit" aria-label="发送" className="send" disabled={!input.trim()}>
               <ArrowUp size={19} />
@@ -304,7 +357,8 @@ const areas = [
 export function FilterForm({ filters, onApply, cities }) {
   const [f, set] = useState(filters),
     [city, setCity] = useState('')
-  const change = (k, v) => set((x) => toggle(x, k, v))
+  const change = (k, v) => set((x) => (k === 'mode' ? withMode(x, v) : toggle(x, k, v)))
+  const problem = validateFilters(f)
   const addCity = () => {
     const value = city.trim()
     if (!value) return
@@ -319,7 +373,7 @@ export function FilterForm({ filters, onApply, cities }) {
           type={number ? 'number' : 'text'}
           min={number ? 0 : undefined}
           max={k === 'discount' ? 100 : undefined}
-          step={number ? 'any' : undefined}
+          step={number ? (k === 'baths' ? '0.5' : k === 'discount' ? 'any' : '1') : undefined}
           value={f[k] || ''}
           placeholder={placeholder}
           onChange={(e) => change(k, number ? Number(e.target.value) : e.target.value)}
@@ -363,6 +417,7 @@ export function FilterForm({ filters, onApply, cities }) {
       className="filter-form"
       onSubmit={(e) => {
         e.preventDefault()
+        if (problem) return
         onApply({
           ...f,
           school: f.school.trim(),
@@ -420,10 +475,13 @@ export function FilterForm({ filters, onApply, cities }) {
               </button>
             </div>
           </div>
-          <div className="fields">
+          <div className="fields filter-fields">
+            {field('minPrice', f.mode === 'rent' ? '月租下限 · CAD' : '预算下限 · CAD', '不限', true)}
             {field('maxPrice', f.mode === 'rent' ? '月租上限 · CAD' : '预算上限 · CAD', '不限', true)}
             {field('beds', '最少卧室', '不限', true)}
             {field('baths', '最少卫浴', '不限', true)}
+            {field('minYear', '建造年份从（含）', '如 1990', true)}
+            {field('maxYear', '建造年份至（含）', '如 2010', true)}
           </div>
         </div>
         <div className="block">
@@ -462,9 +520,6 @@ export function FilterForm({ filters, onApply, cities }) {
             {field('assessmentYear', 'BC Assessment 年份', '按房源', true)}
             {!!f.discount && pref('discount')}
           </div>
-          {f.mode === 'rent' && f.discount > 0 && (
-            <p className="hint">租金无法与评估总额比较，请移除估值条件。</p>
-          )}
           {['ac', 'ocean', 'dock', 'foreclosure', 'development'].map((k) => (
             <div className="feature row" key={k}>
               <label>
@@ -478,6 +533,11 @@ export function FilterForm({ filters, onApply, cities }) {
         </div>
       </div>
       <div className="mfoot">
+        {problem && (
+          <span className="warning" role="alert">
+            {problem}
+          </span>
+        )}
         <button
           type="button"
           className="btn"
@@ -488,7 +548,7 @@ export function FilterForm({ filters, onApply, cities }) {
         >
           清空条件
         </button>
-        <button className="btn primary">
+        <button className="btn primary" disabled={!!problem}>
           应用筛选 <ArrowRight size={16} />
         </button>
       </div>

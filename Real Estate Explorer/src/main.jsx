@@ -22,14 +22,15 @@ import {
   Check,
 } from 'lucide-react'
 import { useWorkspace } from './store.js'
-import { emptyFilters, parseChat } from './engine.js'
+import { emptyFilters, readSearch } from './engine.js'
+import { report } from './report.js'
 import { demo, scenarios } from './demo.js'
 import { loadGeo } from './geo.js'
 import {
   groups,
+  names,
   initial,
   scoreRow,
-  countsOf,
   sorted,
   flip,
   identity,
@@ -56,6 +57,7 @@ const keyNames = {
   tax: '补充 BC Assessment',
   clear: '清除本地数据',
   compare: '比较两轮结果',
+  report: '筛选明细',
 }
 const geoReady = loadGeo()
 const summary = (f) =>
@@ -97,6 +99,7 @@ function useAnalysis(s, source, geo) {
 function App({ s, update, error }) {
   const [geo, setGeo] = useState(null)
   const [tab, setTab] = useState('all'),
+    [reason, setReason] = useState(''),
     [favorites, fav] = useState(false),
     [limit, more] = useState(36)
   const [sort, setSort] = useState('best'),
@@ -109,24 +112,33 @@ function App({ s, update, error }) {
   const main = useRef(null)
   const source = s.batch?.listings || demo
   const { rows, busy } = useAnalysis(s, source, geo)
-  const stats = countsOf(rows)
+  const analysis = useMemo(() => report(rows, s.filters, !s.batch), [rows, s.filters, s.batch])
+  const { stats } = analysis
+  const activeReason = (tab === 'review' ? analysis.review : analysis.reasons).find(
+    ({ key }) => key === reason,
+  )
   const picked = new Set(s.picks)
   const favoriteRows = rows.filter((r) => picked.has(r.uid))
   const selectedRow =
     rows.find((r) => r.uid === selected) ||
     (selected ? source.filter((x) => identity(x) === selected).map((x) => scoreRow(x, s, geo))[0] : null)
   const prev = s.previous
-  const change = useMemo(() => {
-    if (!prev) return null
-    const past = source.map((x) => scoreRow(x, { ...s, filters: prev.filters }, geo))
-    return moves(past, rows)
-  }, [prev, source, geo, rows, s.manual, s.facts])
-  const newUids = new Set(change?.added.map((x) => x.uid))
+  const comparePrevious = !!prev && (!prev.fresh || modal === 'compare')
+  const past = useMemo(() => {
+    if (!comparePrevious) return null
+    return source.map((x) => scoreRow(x, { ...s, filters: prev.filters }, geo))
+  }, [comparePrevious, prev, source, geo, s.manual, s.facts])
+  const change = useMemo(() => past && moves(past, rows), [past, rows])
+  const newUids = new Set(prev?.fresh ? [] : change?.added.map((x) => x.uid))
   const visible = sorted(
     favorites
       ? favoriteRows
       : rows.filter((r) =>
-          tab === 'all' ? r.group === 'match' || r.group === 'review' : tab === r.group,
+          activeReason
+            ? activeReason.items.has(r)
+            : tab === 'all'
+              ? r.group === 'match' || r.group === 'review'
+              : tab === r.group,
         ),
     sort,
   )
@@ -140,6 +152,7 @@ function App({ s, update, error }) {
   }
   const resetGroup = () => {
     setTab('all')
+    setReason('')
     fav(false)
     expand(false)
     repage()
@@ -178,43 +191,60 @@ function App({ s, update, error }) {
   useEffect(() => {
     if (modal === 'detail' && !selectedRow) close()
   }, [selectedRow, modal])
-  function apply(filters, text, clearThread = false) {
-    const prevSearch = {
+  function snapshot() {
+    // Keep each previous answer tied to the batch and filters at the time it was shown.
+    const last = s.chat.at(-1)
+    const chat =
+      !last || last.error || busy
+        ? s.chat
+        : [
+            ...s.chat.slice(0, -1),
+            {
+              ...last,
+              result: last.explain ? analysis.explanation : analysis.counts,
+            },
+          ]
+    return {
       filters: s.filters,
       text: summary(s.filters),
       count: stats.all,
       time: Date.now(),
-      chat: s.chat,
+      chat,
     }
-    const chat = clearThread ? [] : s.chat.slice(-7)
+  }
+  function apply(filters, text, clearThread = false, kind = 'edit') {
+    const prevSearch = snapshot()
+    const chat = clearThread ? [] : prevSearch.chat.slice(-7)
     const history = [prevSearch, ...s.history].slice(0, 25)
-    update({ filters, chat: text ? [...chat, { text }] : [], history, previous: prevSearch })
+    update({
+      filters,
+      chat: text ? [...chat, { text, kind }] : [],
+      history,
+      previous: { ...prevSearch, fresh: clearThread },
+    })
     close()
     resetGroup()
   }
-  function send(message) {
-    const f = parseChat(message, s.filters)
-    if (JSON.stringify(f) === JSON.stringify(s.filters)) {
-      update({
-        chat: [
-          ...s.chat.slice(-7),
-          { text: message, error: '筛选条件未变。可以试试「预算改成 110 万」，或点编辑查看全部条件。' },
-        ],
-      })
+  function send(message, scope = 'auto') {
+    const { filters, fresh, warnings, explain, reset } = readSearch(message, s.filters, scope)
+    const same = JSON.stringify(filters) === JSON.stringify({ ...emptyFilters(), ...s.filters })
+    if (explain || warnings.length || (same && !fresh)) {
+      const reply = explain
+        ? { explain: true }
+        : {
+            error: warnings.length
+              ? warnings.join(' ') + ' 本次未应用，保留原条件。'
+              : '筛选条件没有变化。可以点「编辑」核对，或问「其他的房子呢？」',
+          }
+      update({ chat: [...snapshot().chat.slice(-7), { text: message, ...reply }] })
       return
     }
-    apply(f, message)
+    apply(filters, reset ? '' : message, fresh, fresh ? 'new' : 'refine')
   }
   function usePrevious(h) {
-    const next = {
-      filters: s.filters,
-      text: summary(s.filters),
-      count: stats.all,
-      time: Date.now(),
-      chat: s.chat,
-    }
+    const next = snapshot()
     update({
-      filters: h.filters,
+      filters: { ...emptyFilters(), ...h.filters },
       previous: null,
       history: [next, ...s.history].slice(0, 25),
       chat: h.chat || [],
@@ -304,10 +334,11 @@ function App({ s, update, error }) {
     update({ facts, manual })
   }
   function chooseScenario(i) {
-    apply({ ...emptyFilters(), ...scenarios[i][2] }, scenarios[i][1], true)
+    apply({ ...emptyFilters(), ...scenarios[i][2] }, scenarios[i][1], true, 'new')
   }
   const blank = () => apply(emptyFilters(), '', true)
   const chooseTab = (t) => {
+    setReason('')
     setTab(t)
     repage()
   }
@@ -362,7 +393,7 @@ function App({ s, update, error }) {
           go={() => usePrevious(prev)}
           send={send}
           show={show}
-          stats={stats}
+          analysis={analysis}
           reset={blank}
           busy={busy}
           close={() => expand(false)}
@@ -383,6 +414,11 @@ function App({ s, update, error }) {
                   </span>
                   {busy ? '分析中' : '已分析'} {rows.length} / {source.length} 套 <span>·</span>{' '}
                   {s.batch ? '仅当前批次' : '大温地区 · 示例数据'}
+                  {!favorites && !busy && (
+                    <button className="textbtn" onClick={() => show('report')}>
+                      筛选明细
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="tools">
@@ -393,6 +429,7 @@ function App({ s, update, error }) {
                 {prev && !favorites && (
                   <button
                     className="btn compare"
+                    disabled={busy}
                     onClick={() => show('compare')}
                     aria-label="比较筛选条件"
                   >
@@ -471,6 +508,15 @@ function App({ s, update, error }) {
             </div>
             {tab === 'unknown' && !favorites && (
               <p className="notice">这些房源还没有足够的线索判断特殊要求。可以打开详情逐项补充资料。</p>
+            )}
+            {activeReason && !favorites && (
+              <div className="notice">
+                {tab === 'review' ? '待核实' : '首个不符条件'} · {activeReason.label} ·{' '}
+                {activeReason.count} 套
+                <button className="textbtn" onClick={() => chooseTab(tab)}>
+                  查看所有{groups[tab]}
+                </button>
+              </div>
             )}
             {!visible.length && !busy && (
               <div className="empty">
@@ -554,6 +600,56 @@ function App({ s, update, error }) {
           )}
           {modal === 'scenario' && <Scenarios onScenario={chooseScenario} />}
           {modal === 'history' && <HistoryList history={s.history} apply={usePrevious} />}
+          {modal === 'report' && (
+            <div className="mbody report">
+              <p className="hint">{analysis.basis}</p>
+              <p>{analysis.counts}</p>
+              {[
+                ['review', analysis.review, '同一套可能需要核实多项。点击项目查看房源。'],
+                ['no', analysis.reasons, '每套只按第一个未通过的必需条件统计。点击原因查看房源。'],
+              ].map(
+                ([group, entries, help]) =>
+                  entries.length > 0 && (
+                    <section key={group}>
+                      <h3>
+                        {groups[group]} · {stats[group]} 套
+                      </h3>
+                      <p className="hint">{help}</p>
+                      {entries.map(({ key, label, count }) => (
+                        <button
+                          key={key}
+                          className="choice"
+                          onClick={() => {
+                            resetGroup()
+                            setTab(group)
+                            setReason(key)
+                            close()
+                          }}
+                        >
+                          <b>{label}</b>
+                          <span className="space" />
+                          {count} 套<ChevronRight />
+                        </button>
+                      ))}
+                    </section>
+                  ),
+              )}
+              {stats.unknown > 0 && (
+                <button
+                  className="choice"
+                  onClick={() => {
+                    resetGroup()
+                    setTab('unknown')
+                    close()
+                  }}
+                >
+                  <b>暂无资料</b>
+                  <span className="space" />
+                  {stats.unknown} 套<ChevronRight />
+                </button>
+              )}
+            </div>
+          )}
           {modal === 'tax' && (
             <TaxJoin
               listings={source.map((r) => ({ ...r, ...s.facts[identity(r)] }))}

@@ -27,7 +27,10 @@ export const names = {
   mode: '交易',
   cities: '地区',
   type: '房型',
+  minPrice: '预算下限',
   maxPrice: '预算上限',
+  minYear: '最早建成',
+  maxYear: '最晚建成',
   beds: '卧室',
   baths: '卫浴',
   ...special,
@@ -55,8 +58,12 @@ export function label(k, f) {
       return v + '+ 房'
     case 'baths':
       return v + '+ 卫'
+    case 'minPrice':
     case 'maxPrice':
-      return '≤ ' + money(v) + (f.mode === 'rent' ? ' / 月' : '')
+      return (k === 'minPrice' ? '≥ ' : '≤ ') + money(v) + (f.mode === 'rent' ? ' / 月' : '')
+    case 'minYear':
+    case 'maxYear':
+      return (k === 'minYear' ? '≥ ' : '≤ ') + v + ' 年'
     case 'directions':
       return (
         (f.type === 'house' ? '后院' : f.type === 'condo' ? '客厅' : '') +
@@ -83,7 +90,7 @@ export const toggle = (f, k, v) => ({
 export const initial = (scenario = 0) => ({
   batch: null,
   filters: scenario === null ? emptyFilters() : { ...emptyFilters(), ...scenarios[scenario][2] },
-  chat: scenario === null ? [] : [{ text: scenarios[scenario][1] }],
+  chat: scenario === null ? [] : [{ text: scenarios[scenario][1], kind: 'new' }],
   history: [],
   picks: [],
   facts: {},
@@ -158,12 +165,13 @@ export function sheet(rows) {
   return (
     '\uFEFF' +
     [
-      ['ML #', 'Address', 'City', 'List Price', 'Match Group', 'Checks', 'Notes'],
+      ['ML #', 'Address', 'City', 'List Price', 'Year Built', 'Match Group', 'Checks', 'Notes'],
       ...rows.map((r) => [
         r.id,
         r.address,
         r.city,
         r.price,
+        r.yearBuilt || '',
         groups[r.group],
         r.checks.map((c) => c.label + ' [' + c.status + '] ' + c.detail).join(' | '),
         r.note,
@@ -182,4 +190,4 @@ export function download(data, name) {
   setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export const csvHeader =
-  'id,pid,address,city,type,mode,status,price,beds,baths,sqft,exposure,rear,planDirection,remarks,features,view,ac,ocean,foreclosure,dock,school,schoolYear,assessed,assessmentYear,zone,development,lat,lng,planUrl,lotSqft,ftna,yardDirection,multiParcel,assessmentMatched'
+  'id,pid,address,city,type,mode,status,price,beds,baths,sqft,yearBuilt,exposure,rear,planDirection,remarks,features,view,ac,ocean,foreclosure,dock,school,schoolYear,assessed,assessmentYear,zone,development,lat,lng,planUrl,lotSqft,ftna,yardDirection,multiParcel,assessmentMatched'

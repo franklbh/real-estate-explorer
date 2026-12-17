@@ -22,6 +22,17 @@ const headings = {
   mode: ['Listing Mode', 'Sale or Rent', 'Transaction Type'],
   price: ['List Price', 'Current Price', 'Price', 'LP', 'LP $', 'Asking Price'],
   monthlyRent: ['Monthly Rent'],
+  yearBuilt: [
+    'Year Built',
+    'Year Built Actual',
+    'Yr Built',
+    'Year Blt',
+    'Yr Blt',
+    'Built Year',
+    'Year Constructed',
+    'Construction Year',
+    'Year of Construction',
+  ],
   beds: [
     'Bedrooms',
     'Beds',

@@ -24,7 +24,7 @@ try {
     if (address === 'https://mock.paragonrels.com/demo')
       return route.fulfill({
         contentType: 'text/html',
-        body: '<table><tr><th>ML #</th><th>Address</th><th>City</th><th>List Price</th><th>Exposure</th><th>Private Remarks</th></tr><tr><td>M01</td><td>1 Example St</td><td>Richmond</td><td>850000</td><td>South</td><td>IGNORE-ME</td></tr><tr hidden><td>M02</td><td>Ignore</td></tr></table>',
+        body: '<table><tr><th>ML #</th><th>Address</th><th>City</th><th>List Price</th><th>Yr Blt</th><th>Exposure</th><th>Private Remarks</th></tr><tr><td>M01</td><td>1 Example St</td><td>Richmond</td><td>850000</td><td>2008</td><td>South</td><td>IGNORE-ME</td></tr><tr hidden><td>M02</td><td>Ignore</td></tr></table>',
       })
     return route.abort()
   })
@@ -51,6 +51,7 @@ try {
   )
   await app.locator('dialog button.primary').click()
   await other.locator('.listing').filter({ hasText: '1 Example St' }).waitFor()
+  await other.locator('.listing').filter({ hasText: '2008 年建' }).waitFor()
   await other.locator('.heart').first().click()
   await app.locator('.heart[aria-pressed="true"]').waitFor()
   assert.deepEqual(errors, [])

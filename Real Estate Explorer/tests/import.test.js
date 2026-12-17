@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import Papa from 'papaparse'
 import { parseListings } from '../src/import.js'
-import { pageColumns } from '../extension/columns.js'
+import { csvHeader, identity, initial, scoreRow, sheet } from '../src/model.js'
+import { normalizeHeading, pageColumns } from '../extension/columns.js'
 
 test('Paragon CSV handles BOM, quoted amounts, multiline public text and a unit number', () => {
   const { listings, total, skipped, duplicates } = parseListings(
@@ -41,6 +42,63 @@ test('pasted Paragon tabs keep cooling clues separate from verified in-unit cool
   assert.equal(pageColumns.ac, 'AX1')
 })
 
+test('year built survives both CSV and the canonical extension headings', () => {
+  for (const header of [
+    'Year Built',
+    'Year Built Actual',
+    'Yr Built',
+    'Yr. Blt.',
+    'Year Blt',
+    'Year of Construction',
+  ]) {
+    const captured = pageColumns[normalizeHeading(header)]
+    assert.equal(captured, 'yearBuilt')
+    assert.equal(parseListings('ML #,' + header + '\nR1,1990').listings[0].yearBuilt, 1990)
+    assert.equal(parseListings('id\t' + captured + '\nR1\t2010').listings[0].yearBuilt, 2010)
+  }
+  assert.throws(() => parseListings('ML #,Year Built,Yr Blt\nR1,2001,2010'), /yearBuilt/)
+})
+
+test('age, renovation, tax and assessment dates cannot supply a construction year', () => {
+  const other = [
+    'Age',
+    'Year',
+    'Year Renovated',
+    'Year Built / Renovated',
+    'Tax Year',
+    'Assessment Year',
+  ]
+  for (const header of other) assert.equal(pageColumns[normalizeHeading(header)], undefined)
+  const { listings } = parseListings(
+    ['ML #', ...other].join(',') + '\nR1,15,2011,2021,2011/2021,2025,2026',
+  )
+  assert.deepEqual(listings, [{ id: 'R1', assessmentYear: '2026', mode: 'sale' }])
+})
+
+test('blank or malformed construction years stay unknown and valid duplicates can fill a gap', () => {
+  const result = parseListings(
+    'ML #,Year Built\nR1,\nR2,2001.5\nR3,1990-2010\nR4,9999\nR5,N/A\nR6,\nR6,一九九八',
+  )
+  assert.deepEqual(
+    result.listings.map((r) => r.yearBuilt),
+    [undefined, undefined, undefined, undefined, undefined, 1998],
+  )
+  assert.match(result.warnings.join(' '), /yearBuilt/)
+})
+
+test('export and re-import preserve a corrected or deliberately cleared year', () => {
+  const sample = { id: 'R1', yearBuilt: 1989 }
+  const cells = csvHeader.split(',').map((key) => sample[key] ?? '')
+  const [listing] = parseListings(csvHeader + '\n' + cells.join(',')).listings
+  const state = initial(null)
+  const roundTrip = () => parseListings(sheet([scoreRow(listing, state)])).listings[0]
+  assert.equal(roundTrip().yearBuilt, 1989)
+  state.facts[identity(listing)] = { yearBuilt: 1998 }
+  assert.equal(roundTrip().yearBuilt, 1998)
+  state.facts[identity(listing)] = { yearBuilt: null }
+  assert.equal(roundTrip().yearBuilt, undefined)
+})
+
 test('direct template round-trips numeric fields, verified negatives and property-specific checks', () => {
   const listing = {
     id: 'SAMPLE-01',
@@ -49,6 +107,7 @@ test('direct template round-trips numeric fields, verified negatives and propert
     type: 'house',
     mode: 'sale',
     price: 850000,
+    yearBuilt: 1998,
     beds: 3,
     baths: 2,
     sqft: 1500,

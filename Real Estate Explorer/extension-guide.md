@@ -16,16 +16,17 @@
 
 ## 表格准备
 
-每行保留唯一 ML #，并尽量附上 Address、Unit、City、Type of Dwelling、List Price、Beds、Baths、Exposure、Features Included、Amenities、Fuel/Heating、Public Remarks。不要加入客户信息、经纪私密备注、登录信息或带访问凭据的链接。带逗号的价格和多行原文请按 CSV 规范加双引号。
+每行保留唯一 ML #，并尽量附上 Address、Unit、City、Type of Dwelling、List Price、Year Built、Beds、Baths、Exposure、Features Included、Amenities、Fuel/Heating、Public Remarks。不要加入客户信息、经纪私密备注、登录信息或带访问凭据的链接。带逗号的价格和多行原文请按 CSV 规范加双引号。
 
 ```csv
-ML #,Unit,Address,City,Type of Dwelling,List Price,Beds,Baths,Exposure,AX1,AY1,Public Remarks
-DEMO-A,808,100 Sample Road,Richmond,Apartment/Condo,"$905,000",2,2,South,Yes,No,Air conditioning throughout the unit.
-DEMO-B,809,100 Sample Road,Richmond,Apartment/Condo,919000,2,2,,No,Yes,Air conditioned lobby.
+ML #,Unit,Address,City,Type of Dwelling,List Price,Year Built,Beds,Baths,Exposure,AX1,AY1,Public Remarks
+DEMO-A,808,100 Sample Road,Richmond,Apartment/Condo,"$905,000",2008,2,2,South,Yes,No,Air conditioning throughout the unit.
+DEMO-B,809,100 Sample Road,Richmond,Apartment/Condo,919000,,2,2,,No,Yes,Air conditioned lobby.
 ```
 
 - 不同 ML # 分开保留。同一 ML # 的互补字段会合并，遇到不同 Unit 或其他矛盾时会提示并保留首次记录。请核对重复和跳过的行数。
 - 交易类型缺失时默认出售。出租请加 `mode` 列并填 `rent`，或用 Monthly Rent。不同类别的功能代码可能含义不同，出租资料请保留完整文字。挂牌状态需自行核实，导入不会实时更新。
+- 建造年份支持 Year Built、Yr Blt 等表头。请用四位年份，不清楚可留空。Age、Year Renovated 和 Assessment Year 不会用于推算 Year Built。已安装旧扩展时，先到 `chrome://extensions` 点一次重新加载，再打开侧边栏导入。
 - AX1、AY1、A/C 和供暖类型仅提供线索。自制表格中的小写 `ac` 代表已核实的户内制冷，填 true、false 或留空。只有核对过同一套房和图纸北向后才填写 `planDirection`。Floorplan URL 只接受 HTTPS 文字链接，不自动打开或下载。
 
 ## 权限与验证范围

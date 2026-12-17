@@ -16,11 +16,19 @@ import {
   Pencil,
 } from 'lucide-react'
 import { special, dirs, groups, types, money } from './model.js'
+import { validYear, MIN_YEAR, MAX_YEAR } from './year.js'
 import { links } from './geo.js'
 import { landReview, burnabyGuide } from './land.js'
 import Orientation from './Orientation.jsx'
 const states = { yes: '符合', unknown: '待核实', no: '不符合', conflict: '有冲突' }
 function factLabel(c, r) {
+  if (!special[c.key]) {
+    if (c.key === 'minPrice' || c.key === 'maxPrice') {
+      if (c.status === 'unknown') return '挂牌价待查'
+      return c.key === 'minPrice' ? '低于预算下限' : '超出预算上限'
+    }
+    return c.label + (c.status === 'no' ? '不符' : '待查')
+  }
   if (c.key === 'discount' && r.gap != null)
     return (r.gap >= 0 ? '低于' : '高于') + '估值 ' + Math.abs(r.gap).toFixed(1) + '%'
   if (c.key === 'development' && landReview(r)) return landReview(r).title
@@ -43,6 +51,7 @@ export function Photo({ r }) {
   )
 }
 export function Summary({ r }) {
+  const year = validYear(r.yearBuilt)
   return (
     <>
       <div className="price">
@@ -53,7 +62,8 @@ export function Summary({ r }) {
         {r.address || r.id}
       </div>
       <div className="area">
-        {[r.area, r.city, types[r.type]].filter(Boolean).join(' · ') || '位置待查'}
+        {[r.area, r.city, types[r.type], year && year + ' 年建'].filter(Boolean).join(' · ') ||
+          '位置待查'}
       </div>
       <div className="specs">
         <span>
@@ -75,7 +85,12 @@ export function Summary({ r }) {
   )
 }
 export function Listing({ r, isSaved, onSave, open, isNew }) {
-  const checks = r.checks.filter((c) => special[c.key])
+  const checks = r.checks.filter((c) => {
+    if (special[c.key]) return true
+    if (c.key === 'maxPrice' && c.status === 'unknown' && r.checks.some((x) => x.key === 'minPrice'))
+      return false
+    return c.status !== 'yes'
+  })
   const gap = r.gap
   return (
     <article className="listing">
@@ -137,6 +152,9 @@ export function Listing({ r, isSaved, onSave, open, isNew }) {
 
 function EditFacts({ r, apply }) {
   const [form, set] = useState({})
+  const yearText = form.yearBuilt ?? (validYear(r.yearBuilt) || '')
+  const year = validYear(yearText)
+  const invalidYear = yearText !== '' && !year
   const put = (key, v) => set({ ...form, [key]: v })
   const val = (k) => (form[k] === undefined ? (r[k] ?? '') : (form[k] ?? ''))
   const field = (k, name, kind = 'text') => (
@@ -175,7 +193,8 @@ function EditFacts({ r, apply }) {
       className="factform"
       onSubmit={(e) => {
         e.preventDefault()
-        apply(form)
+        if (invalidYear) return
+        apply(form.yearBuilt === undefined ? form : { ...form, yearBuilt: year || null })
       }}
     >
       <p className="hint">仅修改当前挂牌的本地副本。核对相同地址、Unit 与年份后再填写。</p>
@@ -186,6 +205,24 @@ function EditFacts({ r, apply }) {
         {field('price', '挂牌价 · CAD', 'number')}
         {field('beds', '房', 'number')}
         {field('baths', '卫', 'number')}
+        <div className="field">
+          <label htmlFor="fact-year">建造年份</label>
+          <input
+            id="fact-year"
+            inputMode="numeric"
+            placeholder="如 2006"
+            value={yearText}
+            aria-invalid={invalidYear}
+            aria-describedby={invalidYear ? 'fact-year-error' : undefined}
+            onChange={(e) => put('yearBuilt', e.target.value)}
+          />
+          {invalidYear && (
+            <span id="fact-year-error" className="warning">
+              请输入 {MIN_YEAR} 至 {MAX_YEAR} 的年份，或留空。
+            </span>
+          )}
+        </div>
+        {field('sqft', '室内 ft²', 'number')}
         {field('school', '已核实学校')}
         {field('schoolYear', '学年')}
         {field('assessed', '评估总额 · CAD', 'number')}
@@ -210,7 +247,6 @@ function EditFacts({ r, apply }) {
         {r.type === 'house'
           ? field('rear', '后院朝向')
           : select('planDirection', '户型图客厅朝向', dirs)}
-        {field('sqft', '室内 ft²', 'number')}
         {['ac', 'ocean', 'dock', 'foreclosure', 'development'].map((k) => (
           <label key={k} className="field">
             {special[k]}
@@ -234,7 +270,7 @@ function EditFacts({ r, apply }) {
           placeholder="例如 School Locator · 按门牌复核"
         />
       </label>
-      <button className="btn primary" type="submit">
+      <button className="btn primary" type="submit" disabled={invalidYear}>
         保存资料
       </button>
     </form>
@@ -445,6 +481,7 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
         <h3>挂牌资料</h3>
         {Object.entries({
           Status: r.status,
+          建造年份: validYear(r.yearBuilt) || '待查',
           Exposure: r.exposure,
           'Rear Yard': r.rear,
           图纸方向: r.yardDirection || r.planDirection,
