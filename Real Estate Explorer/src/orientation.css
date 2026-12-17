@@ -1,0 +1,135 @@
+.orientation-tool {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #e5e7ee;
+  border-radius: 12px;
+  background: #fff;
+  color: #202432;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.orientation-tool .orientation-head,
+.orientation-tool .orientation-bar,
+.orientation-tool strong,
+.orientation-tool button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.orientation-tool .orientation-head,
+.orientation-tool .orientation-bar {
+  flex-wrap: wrap;
+}
+.orientation-tool strong {
+  margin-right: auto;
+  font-size: 13px;
+}
+.orientation-tool strong svg {
+  color: #6153dc;
+}
+.orientation-tool input[hidden] {
+  display: none;
+}
+.orientation-tool button {
+  justify-content: center;
+  min-width: 28px;
+  min-height: 29px;
+  padding: 4px 7px;
+  margin: 0;
+  border: 1px solid #e5e7ee;
+  border-radius: 7px;
+  background: white;
+  color: #433ba0;
+  font: inherit;
+  cursor: pointer;
+}
+.orientation-tool button:hover:not(:disabled) {
+  background: #f6f5ff;
+}
+.orientation-tool button:focus-visible {
+  outline: 2px solid #6153dc;
+  outline-offset: -2px;
+}
+.orientation-tool button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.orientation-tool p {
+  color: #666b7c;
+  font-size: 12px;
+  margin: 7px 0 0;
+}
+.orientation-tool p[role='alert'] {
+  color: #a14112;
+}
+.orientation-tool .orientation-bar {
+  margin: 8px 0;
+}
+.orientation-tool .orientation-north,
+.orientation-tool .orientation-out {
+  display: inline-flex;
+  align-items: center;
+  color: #087d73;
+  gap: 4px;
+}
+.orientation-tool .orientation-out {
+  color: #6153dc;
+  margin-right: auto;
+}
+.orientation-tool .orientation-north::before,
+.orientation-tool .orientation-out::before {
+  content: '';
+  display: inline-block;
+  height: 3px;
+  width: 11px;
+  background: currentColor;
+}
+.orientation-tool .orientation-instruction {
+  border-radius: 7px 7px 0 0;
+  background: #f2f1ff;
+  color: #433ba0;
+  font-weight: 600;
+  padding: 7px 9px;
+}
+.orientation-tool .orientation-scroll {
+  max-width: 100%;
+  max-height: min(380px, 45vh);
+  overflow: auto;
+  border: 1px solid #e5e7ee;
+  border-radius: 0 0 7px 7px;
+}
+.orientation-tool button.orientation-image {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 0;
+  line-height: 0;
+  cursor: crosshair;
+}
+.orientation-tool .orientation-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.orientation-tool .orientation-image svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px #fff);
+}
+.orientation-tool .orientation-apply {
+  width: 100%;
+  background: #6153dc;
+  color: #fff;
+  margin-top: 8px;
+  padding: 7px;
+}
+.orientation-tool button.orientation-apply:hover:not(:disabled) {
+  background: #4e40c5;
+}
