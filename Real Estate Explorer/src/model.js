@@ -150,7 +150,11 @@ export function appendDecisions(state, batch) {
 // Resolve the map once per listing, independent of the filters being compared.
 export function prepareListing(raw, facts, geo) {
   const uid = identity(raw)
-  const item = { ...raw, ...facts[uid] }
+  const edits = facts[uid]
+  const item = { ...raw, ...edits }
+  // An old sale export can contain BB/AI codes already decoded as compass labels.
+  if (raw.mode === 'sale' && item.mode !== 'sale' && !(item.type === 'house' && edits?.rear))
+    item.recheckExposure = true
   // Older imports may carry hint columns. Only the local GIS owns map evidence.
   delete item.schoolHint
   delete item.elementaryHint
@@ -181,6 +185,41 @@ export function scorePrepared(item, f, manual) {
 export function scoreRow(raw, s, geo) {
   return scorePrepared(prepareListing(raw, s.facts, geo), s.filters, s.manual)
 }
+
+// The workspace updates records immutably. A note or manual decision on one
+// listing must not trigger a new map lookup or rule check on every other one.
+// Keep at most the two search rounds the workspace can compare, per raw record.
+export function createBatchReader(geo) {
+  const entries = new WeakMap()
+  return (raw, { facts, manual, filters: active }, compare) => {
+    let entry = entries.get(raw)
+    if (!entry || entry.facts !== facts[entry.item.uid]) {
+      const item = prepareListing(raw, facts, geo)
+      entry = { item, facts: facts[item.uid] }
+      entries.set(raw, entry)
+    }
+    const decisions = manual[entry.item.uid]
+    if (entry.decisions !== decisions) {
+      entry.decisions = decisions
+      entry.current = entry.previous = undefined
+    }
+    const filters = compare || active
+    if (entry.current?.filters === filters) return entry.current.row
+    const next =
+      entry.previous?.filters === filters
+        ? entry.previous
+        : { filters, row: scorePrepared(entry.item, filters, manual) }
+    // A restored workspace reads the active round first. Filling the missing
+    // comparison must not replace it before the next refinement.
+    if (compare) entry.previous = next
+    else {
+      entry.previous = entry.current
+      entry.current = next
+    }
+    return next.row
+  }
+}
+
 export const countsOf = (rows) => {
   const stats = { match: 0, review: 0, unknown: 0, no: 0 }
   for (const r of rows) stats[r.group]++
@@ -198,16 +237,14 @@ export function sorted(rows, sort) {
 }
 export const isCandidate = (r) => r.group === 'match' || r.group === 'review'
 export function moves(oldRows, newRows) {
-  const before = new Map(oldRows.map((r) => [r.uid, r.group]))
-  const after = new Map(newRows.map((r) => [r.uid, r.group]))
-  const current = newRows.filter(isCandidate)
   const previous = oldRows.filter(isCandidate)
+  const current = newRows.filter(isCandidate)
+  const before = new Map(previous.map((r) => [r.uid, r.group]))
+  const after = new Set(current.map((r) => r.uid))
   return {
-    added: current.filter((r) => !['match', 'review'].includes(before.get(r.uid))),
-    removed: previous.filter((r) => !['match', 'review'].includes(after.get(r.uid))),
-    changed: current.filter(
-      (r) => ['match', 'review'].includes(before.get(r.uid)) && before.get(r.uid) !== r.group,
-    ),
+    added: current.filter((r) => !before.has(r.uid)),
+    removed: previous.filter((r) => !after.has(r.uid)),
+    changed: current.filter((r) => before.has(r.uid) && before.get(r.uid) !== r.group),
   }
 }
 export function sheet(rows) {
@@ -242,7 +279,7 @@ export function sheet(rows) {
           r.address,
           r.city,
           r.type,
-          r.mode,
+          r.mode === null ? 'unknown' : r.mode,
           r.status,
           r.price,
           r.yearBuilt || '',

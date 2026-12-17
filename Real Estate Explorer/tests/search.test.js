@@ -423,3 +423,84 @@ test('city exclusions stay inside the selected set and school names stay distinc
   for (const school of ['Semiahmoo Trail Elementary', 'Semiahmoo Elementary', 'Semiahmoo Secondary'])
     assert.deepEqual(parseChat('改成 ' + school + ' 学区', whiteRock), { ...whiteRock, school })
 })
+
+test('an explicit year limit edits one side only and invalid refinements retain every prior field', () => {
+  const first = readSearch('预算上限改成270万，建造年份下限改成2000年', whiteRock)
+  assert.deepEqual(first.warnings, [])
+  assert.deepEqual(first.filters, { ...whiteRock, maxPrice: 2700000, minYear: 2000 })
+  const next = readSearch('年份上限改成2007年', first.filters)
+  assert.deepEqual(next.filters, { ...first.filters, maxYear: 2007 })
+  assert.deepEqual(parseChat('取消年份上限', next.filters), { ...next.filters, maxYear: 0 })
+  assert.deepEqual(parseChat('建造年份下限不限', next.filters), { ...next.filters, minYear: 0 })
+  for (const query of ['年份下限改成2010年', '不要2005年以前的', '2005年以前的不要']) {
+    const r = readSearch('预算改成280万，' + query, next.filters)
+    assert.ok(r.warnings.length, query)
+    assert.deepEqual(r.filters, next.filters, query)
+  }
+})
+
+test('an assessment discount cannot be inferred from an opposite comparison or a price ratio', () => {
+  for (const query of [
+    '价格比评估价高15%',
+    '评估价比挂牌价低15%',
+    '估价低于售价15%',
+    '挂牌价没有低于估值15%',
+    '低于估值少于15%',
+    'assessed value 15% lower than list price',
+    '15% below asking price vs assessment',
+    '低于估价10%，可以超过百分之二十',
+    '不低于评估价15%',
+    '挂牌价是评估价的85%',
+    '15% higher than assessed value',
+    'listed at 85% of the assessment',
+    'under 85% of assessed value',
+    '低于2026年BC Assessment的85%',
+  ]) {
+    const result = readSearch('预算改成270万，' + query, whiteRock)
+    assert.ok(result.warnings.length, query)
+    assert.deepEqual(result.filters, whiteRock, query)
+  }
+  for (const query of ['挂牌价比评估价至少低15%', 'at least 15% below assessed value']) {
+    assert.deepEqual(parseChat(query, whiteRock), { ...whiteRock, discount: 15 }, query)
+  }
+  const prior = { ...whiteRock, discount: 10 }
+  assert.deepEqual(parseChat('.5% below assessment', prior), { ...prior, discount: 0.5 })
+  const unclear = readSearch('改成比评估价低两成，预算270万', prior)
+  assert.ok(unclear.warnings.length)
+  assert.deepEqual(unclear.filters, prior)
+})
+
+test('required and optional features stay separate in a mixed clause', () => {
+  for (const query of [
+    '找列治文公寓，最好有海景但空调必须有',
+    'Find a Richmond condo, preferably ocean view but AC is a must',
+    'Find a Richmond condo, ocean view optional and AC required',
+    'Find a Richmond condo with AC and optional ocean views',
+  ]) {
+    const { filters, warnings } = readSearch(query, whiteRock)
+    assert.deepEqual(warnings, [], query)
+    assert.deepEqual(
+      filters,
+      {
+        ...emptyFilters(),
+        type: 'condo',
+        mode: 'sale',
+        cities: ['Richmond'],
+        ocean: true,
+        ac: true,
+        preferences: ['ocean'],
+      },
+      query,
+    )
+    const row = { id: 'A', mode: 'sale', type: 'condo', city: 'Richmond', ac: false, ocean: false }
+    assert.equal(scoreRow(row, { ...initial(), filters }).group, 'no')
+    const relaxed = parseChat('AC not required', filters)
+    assert.deepEqual(relaxed, { ...filters, ac: false })
+    assert.equal(scoreRow(row, { ...initial(), filters: relaxed }).group, 'match')
+  }
+  for (const query of ['空调或海景', '空调、海景二选一', 'AC or ocean views', 'avoid north facing']) {
+    const r = readSearch('Find a condo with ' + query, whiteRock)
+    assert.ok(r.warnings.length, query)
+    assert.deepEqual(r.filters, whiteRock, query)
+  }
+})

@@ -82,6 +82,7 @@ test('rental, pricing, assessment and specialized filters', () => {
     parseChat('低于 2026 年 BC 评估价 15%，最好海景，法拍房，私人码头，分区 RS-1，有开发潜力'),
     {
       ...emptyFilters(),
+      mode: 'sale',
       assessmentYear: 2026,
       discount: 15,
       ocean: true,

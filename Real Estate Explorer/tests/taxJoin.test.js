@@ -108,3 +108,32 @@ test('template includes only identifiers and blank assessment fields, preserves 
   assert.deepEqual(result.patches, [{ id: 'R1', assessed: 700000, assessmentYear: '2025' }])
   assert.equal(result.issues.length, 2)
 })
+
+test('assessment rows cannot contradict the sale transaction in the current listing', () => {
+  const result = prepareTaxJoin(
+    listings,
+    'ML #,Actual Total,Assessment Year,Listing Type,Monthly Rent,mode\n' +
+      'R1,1000000,2026,Rental,,sale\nR2,1000000,2026,,2600,\nR3,1000000,2026,Residential Attached,N/A,sale',
+  )
+  assert.deepEqual(
+    result.patches.map((p) => p.id),
+    ['R3'],
+  )
+  assert.equal(result.issues.length, 2)
+})
+
+test('a complete assessment can finish a matching partial record, but cannot change it', () => {
+  const first = [
+    { id: 'R1', assessed: 1000000 },
+    { id: 'R2', assessmentYear: 2026 },
+    { id: 'R3', assessed: 2000000 },
+  ]
+  const result = apply('R1,,1000000,2026,\nR2,,900000,2026,\nR3,,1000000,2026,', first)
+  assert.deepEqual(result.patches, [
+    { id: 'R1', assessed: 1000000, assessmentYear: '2026' },
+    { id: 'R2', assessed: 900000, assessmentYear: '2026' },
+  ])
+  assert.equal(result.issues.length, 1)
+  assert.match(result.issues[0].reason, /冲突/)
+  assert.equal(first[0].assessmentYear, undefined)
+})

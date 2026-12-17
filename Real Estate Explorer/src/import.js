@@ -9,6 +9,7 @@ import {
 } from '../extension/columns.js'
 import { validAmount, validAssessmentYear } from './assessment.js'
 import { measurements } from './budget.js'
+import { canonicalCity } from './engine.js'
 import { validYear } from './year.js'
 
 export const previewFields = {
@@ -66,6 +67,7 @@ const modes = {
   sale: /^(?:sale|for sale|residential(?: attached| detached)?|在售|出售)$/i,
   rent: /^(?:rent(?:al)?|for rent|(?:for |residential )?lease|residential rental|出租)$/i,
 }
+const rentalFields = ['monthlyRent', 'rentalStatus']
 
 export function booleanValue(value) {
   if (/^(?:y|yes|true|1|x|✓|✔|是|有)$/i.test(value)) return true
@@ -99,13 +101,22 @@ export function normalizePid(raw) {
   return digits === '000000000' ? '' : digits
 }
 
+// Both listing imports and assessment joins must honor all supplied transaction signals.
+export function transactionMode(key, raw) {
+  const rental = rentalFields.includes(key)
+  if (!rental && key !== 'mode' && key !== 'listingType' && key !== 'type') return
+  if (key === 'mode' && /^(?:unknown|未知)$/i.test(raw)) return 'unknown'
+  if (!raw || empty.test(raw)) return
+  if (rental) return 'rent'
+  for (const [mode, re] of Object.entries(modes)) if (re.test(raw)) return mode
+  if (key === 'mode') return 'invalid'
+}
+
 function valueOf(key, value) {
   if (numbers.has(key)) return numericValue(key, value)
   if (booleans.has(key)) return booleanValue(value)
   if (key === 'assessmentYear') return validAssessmentYear(value) ? value : undefined
-  if (key === 'type' || key === 'mode') {
-    return Object.entries(key === 'type' ? categories : modes).find(([, re]) => re.test(value))?.[0]
-  }
+  if (key === 'type') return Object.entries(categories).find(([, re]) => re.test(value))?.[0]
   if (key === 'planUrl') {
     try {
       const url = new URL(value)
@@ -124,6 +135,7 @@ const unitKey = (value) =>
     .replace(/^#\s*/, '')
     .toUpperCase()
 export const sameUnit = (a, b) => unitKey(a) === unitKey(b)
+export const sameCity = (a, b) => canonicalCity(a).toUpperCase() === canonicalCity(b).toUpperCase()
 
 // A numbered road (14864 17 Avenue) must retain its civic number even if it happens to match Unit.
 export function civicAddress(address, unit) {
@@ -132,8 +144,8 @@ export function civicAddress(address, unit) {
     .replace(/\s+/g, ' ')
   if (!street || !unitKey(unit)) return street
   const explicit =
-    street.match(/^(?:#\s*|(?:unit|suite) #?)(\w+)(?:\s*[-·,]\s*|\s+)(.+)$/i) ||
-    street.match(/^(\w+)\s*[-·]\s*(\d.+)$/)
+    street.match(/^(?:#|(?:unit|suite|apt\.?|apartment) #?)\s*(\w+)(?:\s*[\p{Pd}·,]\s*|\s+)(.+)$/iu) ||
+    street.match(/^(\w+)\s*[\p{Pd}·]\s*(\d.+)$/u)
   if (explicit) return sameUnit(explicit[1], unit) ? explicit[2] : null
   const implicit = street.match(/^(\w+) (\d+\w* \S+ .+)$/)
   return implicit && sameUnit(implicit[1], unit) ? implicit[2] : street
@@ -216,39 +228,39 @@ function readRow(cells, keys, columns, invalid) {
   keys.forEach((key, i) => {
     if (!key) return
     const raw = cells[i].trim()
+    const mode = transactionMode(key, raw)
     if (
       !raw ||
-      (empty.test(raw) &&
+      (!mode &&
+        empty.test(raw) &&
         !['multiParcel', 'assessmentMatched', 'planMatched', 'planHasNorth'].includes(key))
     )
       return
-    if (key === 'monthlyRent' || key === 'rentalStatus') put('mode', 'rent')
-    if (key === 'mode' || key === 'type' || key === 'listingType') {
-      const mode = valueOf('mode', raw)
-      if (mode) {
-        columns.add('mode')
-        put('mode', mode)
-        return
-      }
-      if (key === 'mode') {
-        invalid('mode')
-        conflict = true
-        return
-      }
+    if (mode === 'invalid') {
+      invalid('mode')
+      conflict = true
+      return
+    }
+    if (mode) {
+      columns.add('mode')
+      put('mode', mode === 'unknown' ? null : mode)
+      if (!rentalFields.includes(key)) return
+    } else if (key === 'type' || key === 'listingType') {
       if (/^(?:mls?|exclusive) listing$/i.test(raw)) return
       key = 'type'
       columns.add(key)
     }
     values.push([key, raw])
   })
+  const skipCodes = item.mode === 'rent' || item.mode === null
   for (const [source, raw] of values) {
     const key = fieldFor(source)
     let value
     if (featureCode.test(source)) {
-      if (item.mode === 'rent') continue
+      if (skipCodes) continue
       value = tagValue(source, raw)
     } else if (groups.includes(key)) {
-      value = groupValue(key, raw, item.mode === 'rent')
+      value = groupValue(key, raw, skipCodes)
     } else value = valueOf(key, raw)
     if (value === undefined) {
       invalid(key)
@@ -294,7 +306,30 @@ export function readTable(text) {
   return { columns: data.shift() || [], data }
 }
 
-function mergeRows(incoming, existing) {
+// A completed assessment, dated catchment or coordinate must have appeared together on one row.
+const pairs = [
+  ['assessed', 'assessmentYear'],
+  ['school', 'schoolYear'],
+  ['lat', 'lng'],
+]
+
+function splitPair(original, combined, row) {
+  return pairs.some(([a, b]) => {
+    const complete = (source) => source[a] != null && source[b] != null
+    return complete(combined) && !complete(original) && !complete(row)
+  })
+}
+
+function sameField(key, a, b) {
+  if (key === 'city') return sameCity(a, b)
+  if (key === 'pid') {
+    const pid = normalizePid(a)
+    return !!pid && pid === normalizePid(b)
+  }
+  return String(a).toUpperCase() === String(b).toUpperCase()
+}
+
+function mergeRows(incoming, existing, getEdits) {
   const records = new Map((existing || []).map((row) => [row.id.toUpperCase(), row]))
   let duplicates = 0,
     conflicts = 0,
@@ -304,8 +339,8 @@ function mergeRows(incoming, existing) {
     const id = row.id.toUpperCase()
     const original = records.get(id)
     if (!original) {
-      if (!row.mode) defaultedMode++
-      records.set(id, row.mode ? row : { ...row, mode: 'sale' })
+      if (row.mode === undefined) defaultedMode++
+      records.set(id, row.mode === undefined ? { ...row, mode: 'sale' } : row)
       continue
     }
     duplicates++
@@ -313,26 +348,33 @@ function mergeRows(incoming, existing) {
     let conflict =
       !sameUnit(original.unit, row.unit) ||
       !!original.address !== !!row.address ||
-      original.mode !== (row.mode || 'sale')
+      original.mode !== (row.mode === undefined ? 'sale' : row.mode)
     for (const [key, value] of Object.entries(row)) {
       if (key === 'id' || key === 'unit') continue
       if (key === 'features' || key === 'view') append(combined, key, value)
       else if (original[key] === undefined) combined[key] = value
-      else if (key === 'pid' && normalizePid(value))
-        conflict ||= normalizePid(original.pid) !== normalizePid(value)
-      else conflict ||= String(original[key]).toUpperCase() !== String(value).toUpperCase()
+      else conflict ||= !sameField(key, original[key], value)
     }
     const changed = Object.keys(combined).some((key) => combined[key] !== original[key])
-    // Cross-file updates need more than an ID. Never change an existing saved record's identity.
-    if (existing && changed) {
-      const sameParcel =
-        normalizePid(original.pid) && normalizePid(original.pid) === normalizePid(row.pid)
-      if ((!original.address && !sameParcel) || row.assessmentMatched === false || row.multiParcel)
-        conflict = true
+    if (changed && !conflict) {
+      // Only an empty placeholder (ML # and mode) in the same file has no facts to mix.
+      if (!original.address && !sameField('pid', original.pid, row.pid))
+        conflict = !!existing || Object.keys(original).some((key) => key !== 'id' && key !== 'mode')
+      if (existing && (row.assessmentMatched === false || row.multiParcel)) conflict = true
     }
-    if (conflict) {
+    // Validate both the displayed data and the source restored by undo. Never copy edits into it.
+    const incomplete = changed && splitPair(original, combined, row)
+    const edits = changed && !conflict && getEdits?.(original)
+    if (edits) {
+      conflict =
+        Object.entries(edits).some(
+          ([key, value]) => row[key] !== undefined && !sameField(key, value, row[key]),
+        ) || splitPair({ ...original, ...edits }, { ...combined, ...edits }, row)
+    }
+    if (conflict || incomplete) {
       conflicts++
-      if (!existing) records.set(id, { ...original, assessmentMatched: false })
+      // Incomplete pairs alone do not invalidate a later complete source for the same property.
+      if (!existing && conflict) records.set(id, { ...original, assessmentMatched: false })
     } else if (changed) {
       records.set(id, combined)
       updated++
@@ -343,8 +385,12 @@ function mergeRows(incoming, existing) {
 
 const conflictMessage = (count) => count + ' 行与相同 ML # 的资料冲突或无法核实地址，保留原记录。'
 
-export function appendBatch(current, incoming) {
-  const { listings, duplicates, updated, conflicts } = mergeRows(incoming.listings, current.listings)
+export function appendBatch(current, incoming, getEdits) {
+  const { listings, duplicates, updated, conflicts } = mergeRows(
+    incoming.listings,
+    current.listings,
+    getEdits,
+  )
   const invalidCounts = { ...current.invalidCounts }
   for (const [field, count] of Object.entries(incoming.invalidCounts || {}))
     invalidCounts[field] = (invalidCounts[field] || 0) + count
@@ -388,7 +434,7 @@ export function parseListings(text) {
     throw new Error('请至少增加一列 Address、List Price 或其他房源字段。')
 
   const columns = new Set(keys.filter(Boolean).map(fieldFor))
-  if (keys.includes('monthlyRent') || keys.includes('rentalStatus')) columns.add('mode')
+  if (rentalFields.some((key) => keys.includes(key))) columns.add('mode')
   const warnings = []
   const invalidCounts = {}
   const invalid = (key) => {

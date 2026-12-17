@@ -1,8 +1,63 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyFilters, evaluate } from '../src/engine.js'
+import { emptyFilters, evaluate, readSearch } from '../src/engine.js'
+import { parseListings } from '../src/import.js'
+import { initial, scoreRow } from '../src/model.js'
 
 const check = (listing, filter) => evaluate(listing, filter).checks[0]
+
+test('punctuation preserves ambiguous bearings and keeps each view with its location', () => {
+  const south = { directions: ['S'] }
+  const ocean = { ocean: true }
+  assert.equal(evaluate({ exposure: 'South, or north' }, south).group, 'review')
+  for (const [filter, remarks] of [
+    [south, 'Living room faces S. E.'],
+    [south, 'The living room faces south, or north.'],
+    [ocean, 'Ocean views from the building entrance, garden from the suite.'],
+    [ocean, 'Views of the sea from the building entrance and garden from the suite.'],
+  ]) {
+    const result = evaluate({ remarks }, filter)
+    assert.equal(result.group, 'review', remarks)
+    assert.equal(result.checks[0].status, 'unknown', remarks)
+    assert.ok(result.checks[0].detail.includes(remarks.slice(0, -1)))
+  }
+  for (const [filter, remarks] of [
+    [south, 'Living room faces S. Enjoy the garden.'],
+    [ocean, 'Park views from the building entrance, ocean views from the suite.'],
+    [ocean, 'From your balcony, enjoy views of the sea.'],
+  ])
+    assert.equal(evaluate({ remarks }, filter).group, 'match', remarks)
+})
+
+test('ambiguous direction clues survive import and stay in the review list', () => {
+  const { listings } = parseListings(
+    [
+      'ML #,Type,Exposure,Public Remarks',
+      'A,APTU,,Living room faces north or south.',
+      'B,APTU,,客厅朝南或东南',
+      'C,APTU,,Living room faces south?',
+      'D,APTU,South?,',
+      'E,APTU,,客厅朝南，买家自行核实',
+      'F,APTU,North or South,',
+      'G,APTU,,Bedroom faces south.',
+      'H,APTU,"South,East",',
+      'I,APTU,South East,',
+      'J,APTU,South,Buyer to verify living room faces south.',
+    ].join('\n'),
+  )
+  const state = { ...initial(null), filters: readSearch('客厅朝南').filters }
+  const rows = listings.map((listing) => scoreRow(listing, state))
+  for (const row of rows.slice(0, 6)) {
+    assert.equal(row.group, 'review', row.id)
+    assert.equal(row.checks[0].status, 'unknown', row.id)
+    assert.match(row.checks[0].detail, /south|南/i)
+  }
+  assert.equal(rows[6].group, 'unknown')
+  assert.equal(rows[7].group, 'match')
+  assert.equal(rows[8].group, 'no')
+  assert.equal(rows[9].group, 'match')
+  assert.match(rows[9].checks[0].detail, /仅有 Exposure/)
+})
 
 test('price bounds include both endpoints and show the actual CAD difference on failures', () => {
   const range = { minPrice: 800_000, maxPrice: 950_000 }
@@ -59,7 +114,12 @@ test('explicit negatives cannot become positive feature matches, even with a ver
     ['ac', '室内不能制冷'],
     ['ac', 'The unit has no air-conditioning.'],
     ['ac', 'In-suite A/C: No'],
+    ['ac', 'In-suite AC: N'],
+    ['ac', '户内空调没有安装。'],
     ['ocean', 'Living room without an ocean view'],
+    ['ocean', 'The living room lacks an ocean view.'],
+    ['ocean', 'The living room does not have an ocean view.'],
+    ['ocean', '客厅海景：无。'],
     ['ocean', '客厅看不到海景'],
     ['dock', 'A property without its own private dock.'],
     ['dock', '没有私人码头'],
@@ -84,9 +144,23 @@ test('questions, installation options, restrictions and hypothetical amenities r
     ['ac', 'In-suite A/C to be installed.'],
     ['ac', 'In-suite A/C roughed in.'],
     ['ac', 'In-suite AC has been disconnected.'],
+    ['ac', 'In-suite AC: N/A'],
+    ['ac', 'Unit has A/C wiring only.'],
+    ['ac', 'The unit has an A/C outlet.'],
+    ['ac', 'Unit has A/C if installed.'],
+    ['ac', 'In-suite AC in another unit.'],
+    ['ac', '户内空调不可用。'],
     ['ac', '户内空调待安装'],
     ['dock', 'Approved plans for your own private dock.'],
+    ['dock', 'Own private dock if approved.'],
+    ['dock', 'Own private dock requires approval.'],
+    ['dock', 'Private dock for exclusive use of neighbours.'],
     ['ocean', 'Living room ocean views subject to tree removal.'],
+    ['ocean', 'Ocean view from the living room if trees are trimmed.'],
+    ['ocean', 'Ocean view from the living room of another unit.'],
+    ['ocean', 'Living room faces north with ocean views from the beach.'],
+    ['ocean', 'Living room overlooks garden, ocean view from communal terrace.'],
+    ['ocean', '客厅海景已被遮挡。'],
     ['ocean', 'Ocean view from living room?'],
     ['foreclosure', '法拍房？'],
     ['dock', 'Could build your own private dock.'],
@@ -128,6 +202,9 @@ test('negated room or yard direction is not support for matching Exposure or Rea
     'The living room does not face south.',
     'The living room isn’t south-facing.',
     '客厅不朝南',
+    '客厅没有朝南',
+    '客厅不是南向',
+    '客厅并不朝南',
   ]) {
     assert.equal(check({ remarks }, filter).status, 'unknown', remarks)
     const result = evaluate({ exposure: 'South', remarks }, filter)
@@ -138,6 +215,9 @@ test('negated room or yard direction is not support for matching Exposure or Rea
   const yard = { type: 'house', rear: 'S', remarks: 'The backyard does not face south.' }
   assert.equal(check(yard, filter).status, 'conflict')
   assert.equal(check({ remarks: 'The living room faces S.' }, filter).status, 'yes')
+  assert.equal(check({ remarks: '客厅南向' }, filter).status, 'yes')
+  assert.equal(evaluate({ remarks: 'South-facing condo.' }, filter).group, 'review')
+  assert.equal(evaluate({ type: 'house', remarks: 'South exposure.' }, filter).group, 'unknown')
   assert.equal(check({ remarks: 'The living room faces east and south.' }, filter).status, 'yes')
   assert.equal(check({ remarks: 'South and west-facing living room.' }, filter).status, 'yes')
   assert.match(check({ exposure: 'S' }, filter).detail, /仅有 Exposure/)
@@ -149,6 +229,9 @@ test('a question, negative tag or relative location cannot establish a compass d
     { remarks: 'Living room is south of the kitchen.' },
     { remarks: 'Living room faces Westminster.' },
     { remarks: 'The living room faces South Surrey.' },
+    { remarks: 'The living room faces South Granville.' },
+    { remarks: 'The living room faces S.E.' },
+    { remarks: 'South-facing living room in neighbouring unit.' },
     { remarks: '客厅朝南素里公园' },
     { exposure: 'S: False' },
     { exposure: 'BB5 - N' },
@@ -165,6 +248,10 @@ test('a question, negative tag or relative location cannot establish a compass d
     assert.equal(check(listing, filter).status, 'unknown', JSON.stringify(listing))
   assert.equal(check({ exposure: 'BB1: false, BB5: true' }, filter).status, 'yes')
   assert.equal(check({ remarks: 'In South Surrey, the living room faces south.' }, filter).status, 'yes')
+  assert.equal(
+    check({ remarks: 'In South Granville, the living room faces south.' }, filter).status,
+    'yes',
+  )
   assert.equal(check({ exposure: 'N' }, { directions: ['N'] }).status, 'yes')
 })
 

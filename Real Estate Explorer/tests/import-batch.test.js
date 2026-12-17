@@ -184,6 +184,8 @@ test('a matching explicit unit preserves its civic number and conflicting unit p
   for (const address of [
     '#301 · 14970 Marine Drive',
     '301-14970 Marine Drive',
+    '301–14970 Marine Drive',
+    'Apt. #301, 14970 Marine Drive',
     '301 14970 Marine Drive',
     'Unit 301, 14970 Marine Drive',
     '14970 Marine Drive',
@@ -192,6 +194,8 @@ test('a matching explicit unit preserves its civic number and conflicting unit p
   for (const address of ['14864 17 Avenue', '14864 Marine Drive'])
     assert.equal(civicAddress(address, '14864'), address)
   assert.equal(propertyAddress('302-14970 Marine Drive', '301'), null)
+  assert.equal(propertyAddress('302–14970 Marine Drive', '301'), null)
+  assert.equal(propertyAddress('Apartment # 302, 14970 Marine Drive', '301'), null)
   const batch = parseListings(
     'ML #,Unit,Address\nA,301,#302 · 14970 Marine Drive\nB,301,14970 Marine Drive',
   )
@@ -255,6 +259,46 @@ test('no append can overwrite a price or move evidence to another address, unit 
   assert.equal(withPid.batch.listings[0].ac, false)
 })
 
+test('single and split imports require the same property and a source for each complete pair', () => {
+  const state = initial(null)
+  state.filters.discount = 15
+  for (const [a, b, x, y] of [
+    ['assessed', 'assessmentYear', 1000000, '2026'],
+    ['lat', 'lng', 49.15, -123.1],
+    ['school', 'schoolYear', 'Example Secondary', '2026–27'],
+  ]) {
+    const header = 'ML #,Address,City,Price,' + a + ',' + b + '\n'
+    const first = 'R1,100 Main,VRI,700000,' + x + ','
+    const partial = 'R1,100 Main,VRI,700000,,' + y
+    const complete = 'R1,100 Main,Richmond,700000,' + x + ',' + y
+    const imports = (left, right) => [
+      parseListings(header + left + '\n' + right),
+      appendBatch(parseListings(header + left), parseListings(header + right)).batch,
+    ]
+    for (const batch of [...imports(first, partial), ...imports(partial, first)]) {
+      const [row] = batch.listings
+      assert.equal(batch.conflicts, 1)
+      assert.ok(row[a] == null || row[b] == null)
+      assert.equal(scoreRow(row, state).gap, null)
+      const repaired = appendBatch(batch, parseListings(header + complete))
+      assert.equal(repaired.updated, 1)
+      if (a === 'assessed') assert.equal(scoreRow(repaired.batch.listings[0], state).group, 'match')
+    }
+    for (const batch of imports(first, complete)) {
+      const [row] = batch.listings
+      assert.equal(batch.conflicts, 0)
+      assert.deepEqual([row.city, row[a], row[b]], ['VRI', x, y])
+      if (a === 'assessed') assert.equal(scoreRow(row, state).group, 'match')
+    }
+  }
+})
+
+test('same-file duplicate cannot add verified facts to an addressless listing by ID alone', () => {
+  const batch = parseListings('ML #,Price,ac\nR1,700000,\nR1,,true')
+  assert.equal(batch.conflicts, 1)
+  assert.equal(batch.listings[0].ac, undefined)
+})
+
 test('two overlapping synthetic Paragon exports retain every unique listing, including those without exposure', () => {
   const load = (key, start, length) =>
     parseListings(
@@ -269,4 +313,39 @@ test('two overlapping synthetic Paragon exports retain every unique listing, inc
   assert.deepEqual([combined.added, combined.updated, combined.conflicts], [30, 121, 0])
   assert.equal(combined.batch.listings.length, 179)
   assert.equal(combined.batch.listings.filter((r) => !r.exposure).length, 179)
+})
+
+test('append preview never pairs a local correction with an unrelated source, including after undo', () => {
+  const first = parseListings('ML #,Address,Price\nL1,100 Main,700000')
+  const [raw] = first.listings
+  for (const [a, b, x, y, bad] of [
+    ['assessed', 'assessmentYear', 1000000, '2026', 1200000],
+    ['school', 'schoolYear', 'Semiahmoo Secondary', '2026-27', 'Other Secondary'],
+    ['lat', 'lng', 49.02, -122.84, 49.09],
+  ]) {
+    const append = (v1, v2, edits) =>
+      appendBatch(
+        first,
+        parseListings(['ML #,Address,' + a + ',' + b, ['L1', '100 Main', v1, v2].join(',')].join('\n')),
+        (row) => {
+          assert.equal(row, raw)
+          return edits
+        },
+      )
+    for (const result of [
+      append('', y, { [a]: x }),
+      append(x, '', { [b]: y }),
+      append(bad, y, { [a]: x }),
+      append(x, y, { [a]: null }),
+    ]) {
+      assert.equal(result.conflicts, 1)
+      assert.equal(result.updated, 0)
+      assert.equal(result.batch.listings[0], raw)
+    }
+    const ok = append(x, y, { [a]: x, note: 'local review' })
+    assert.equal(ok.updated, 1)
+    const [restored] = ok.batch.listings
+    assert.deepEqual(restored, { ...raw, [a]: x, [b]: y })
+    assert.equal(raw[b], undefined)
+  }
 })

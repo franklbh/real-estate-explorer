@@ -1,4 +1,4 @@
-import { validAmount } from './assessment.js'
+import { hundredths, validAmount } from './assessment.js'
 
 // Parse a quantity with its unit before considering bare numbers as money. Dates
 // have already been consumed by parseYear. Zero is the UI's "no limit" value.
@@ -64,7 +64,7 @@ export function validateQuantities(filters) {
 const lower =
   /至少|不少于|不低于|不小于|大于或?等于|下限|最低|最少|起价|\b(?:at least|minimum|min|from|above|over)\b|>=|≥/
 const upper =
-  /至多|不超过|不高于|不多于|不大于|小于或?等于|上限|最高|最多|\b(?:at most|up to|maximum|max|under|below)\b|<=|≤/
+  /至多|不超(?:过)?|不高于|不多于|不大于|小于或?等于|上限|最高|最多|\b(?:at most|up to|maximum|max|under|below)\b|<=|≤/
 const exact = /恰好|正好|刚好|只要|只看|\b(?:exactly|only)\b|(?<![<>])=/
 const strictLower = /大于|高于|多于|超过|>(?!=)|\bmore than\b/
 const strictUpper = /小于|低于|少于|<(?!=)|\b(?:less|fewer) than\b/
@@ -181,10 +181,8 @@ export function parseQuantities(text, current) {
     const key = high || (!low && spec === price) ? max : min
     const shift = strictLow ? 1 : strictHigh ? -1 : 0
     // Shift one representable unit without accidentally dropping fractional listings.
-    const bound =
-      shift && step === amountStep && validAmount(value)
-        ? (Math.round(value * 100) + shift) / 100
-        : value + shift * step
+    const scaled = shift && step === amountStep ? hundredths(value) : null
+    const bound = scaled === null ? value + shift * step : (scaled + shift) / 100
     if (bound <= 0) warnings.add(label + '须大于零。')
     // Changing a previous exact value to a single-sided request releases its other side.
     const other = key === min ? max : min

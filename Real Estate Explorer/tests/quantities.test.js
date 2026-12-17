@@ -62,3 +62,33 @@ test('numbered room requirements can be added or explicitly released independent
   assert.deepEqual(clear.filters, { ...current, beds: 0, maxBeds: 0, maxPrice: 3000000 })
   assert.deepEqual(readSearch('两个房间，两个卫生间').filters, { ...emptyFilters(), beds: 2, baths: 2 })
 })
+
+test('negated comparisons select inclusive bounds on the intended side for price and size', () => {
+  for (const query of [
+    '找公寓，预算不可超过90万，面积不应低于900尺',
+    'Find a condo, not over $900k and no smaller than 900 sqft',
+    'Find a condo not above $900k, not below 900 sqft',
+  ]) {
+    const { filters, warnings } = readSearch(query)
+    assert.deepEqual(warnings, [], query)
+    assert.deepEqual(
+      filters,
+      {
+        ...emptyFilters(),
+        type: 'condo',
+        mode: 'sale',
+        maxPrice: 900000,
+        minSqft: 900,
+      },
+      query,
+    )
+    const row = { type: 'condo', mode: 'sale', price: 900000, sqft: 900 }
+    assert.equal(evaluate(row, filters).group, 'match')
+    assert.equal(evaluate({ ...row, price: 900000.01 }, filters).group, 'no')
+    assert.equal(evaluate({ ...row, sqft: 899.99 }, filters).group, 'no')
+  }
+  assert.deepEqual(
+    readSearch('no lower than $800k, 室内不超1000尺, between two and three beds').filters,
+    { ...emptyFilters(), mode: 'sale', minPrice: 800000, maxSqft: 1000, beds: 2, maxBeds: 3 },
+  )
+})

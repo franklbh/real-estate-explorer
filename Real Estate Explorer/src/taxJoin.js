@@ -1,6 +1,5 @@
 import Papa from 'papaparse'
-import { canonicalCity } from './engine.js'
-import { validAssessmentYear } from './assessment.js'
+import { assessmentModeIssue, validAssessmentYear } from './assessment.js'
 import {
   booleanValue,
   normalizePid,
@@ -8,7 +7,9 @@ import {
   readTable,
   fileKey,
   propertyAddress,
+  sameCity,
   sameUnit,
+  transactionMode,
 } from './import.js'
 
 const fields = [
@@ -76,10 +77,14 @@ export function prepareTaxJoin(listings, text) {
   const rows = data.map((cells, i) => {
     const row = { rowNumber: i + 2, malformed: cells.length !== keys.length }
     keys.forEach((key, j) => {
-      if (fields.includes(key)) row[key] = cells[j]?.trim() || ''
+      const raw = cells[j]?.trim() || ''
+      if (fields.includes(key)) row[key] = raw
+      const mode = transactionMode(key, raw)
+      if (mode && mode !== 'sale') row.invalidMode = true
     })
     const id = clean(row.id)
     const pid = normalizePid(row.pid)
+    row.invalidPid = row.pid && !pid
     row.ids = byId.get(id) || []
     row.pids = byPid.get(pid) || []
     // Count references before validation, including a second row that uses the other identifier.
@@ -111,7 +116,7 @@ export function prepareTaxJoin(listings, text) {
       reject('评估资料标注为未匹配。')
       continue
     }
-    if (row.pid && !normalizePid(row.pid)) {
+    if (row.invalidPid) {
       reject('PID 需为单个九位编号，请检查多地块或丢失的前导零。')
       continue
     }
@@ -132,26 +137,23 @@ export function prepareTaxJoin(listings, text) {
       reject('当前批次找不到对应房源。')
       continue
     }
-    if (listing.mode === 'rent') {
-      reject('出租房源不按月租比较评估总额。')
+    if (assessmentModeIssue(listing.mode) || row.invalidMode) {
+      reject('房源或评估表标注出租，或买租类别不明确。')
       continue
     }
-    if (
-      listing.multiParcel ||
-      listing.assessmentMatched === false ||
-      (listing.pid && !normalizePid(listing.pid))
-    ) {
+    const listingPid = normalizePid(listing.pid)
+    if (listing.multiParcel || listing.assessmentMatched === false || (listing.pid && !listingPid)) {
       reject('挂牌涉及多地块或物业资料有冲突。')
       continue
     }
-    if (listing.pid && byPid.get(normalizePid(listing.pid))?.length > 1) {
+    if (listingPid && byPid.get(listingPid)?.length > 1) {
       reject('同一 PID 对应多套挂牌，请核实物业。')
       continue
     }
     const incomingAddress = propertyAddress(row.address, row.unit)
     if (
-      (row.city && clean(canonicalCity(row.city)) !== clean(canonicalCity(listing.city))) ||
-      (row.unit && !sameUnit(row.unit, listing.unit)) ||
+      (row.city && !sameCity(row.city, listing.city)) ||
+      (row.unit && (!listing.unit || !sameUnit(row.unit, listing.unit))) ||
       (row.address &&
         (!incomingAddress ||
           clean(incomingAddress) !== clean(propertyAddress(listing.address, listing.unit))))
@@ -174,7 +176,7 @@ export function prepareTaxJoin(listings, text) {
       continue
     }
     if (
-      listing.assessed != null ||
+      (listing.assessed != null && listing.assessed !== assessed) ||
       (listing.assessmentYear && String(listing.assessmentYear) !== assessmentYear)
     ) {
       reject('与已有评估额或年份冲突，保留原记录。')

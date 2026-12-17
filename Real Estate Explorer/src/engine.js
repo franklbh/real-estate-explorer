@@ -99,11 +99,21 @@ export const directions = {
 const cardinal = { north: 'N', south: 'S', east: 'E', west: 'W' }
 const directionPattern =
   /\b(?:(?:south|north)[ -]?(?:east|west)|north|east|south|west|[ns][ew]|[nsew])\b|[东西][南北]|[东南西北]/gi
+const compass = '(?:' + directionPattern.source + ')'
+const alternativeDirections = new RegExp(compass + '\\s*(?:[,，]\\s*)?(?:or|或是?)\\s*' + compass, 'i')
+const ambiguousBearing = /\b[ns][./]\s*[ew]\b|\b(?:south (?:granville|cambie)|north shore|west end)\b/i
+const unitFacing = new RegExp(
+  compass + '(?:[ -]facing (?:condo|unit|apartment|suite)\\b| exposure\\b|向(?:公寓|单位))',
+  'i',
+)
 
-// Retain question marks so an agent's question never turns into a positive assertion.
-const sentences = (text) => clean(text).split(/[。；;\n]|[.!](?=\s|$)|(?<=[?？])/)
+// Keep question marks and the first dot of a spaced bearing like "S. E." in the evidence.
+const sentences = (text) =>
+  clean(text).split(/[。；;\n]|[.!](?=\s|$)(?!(?<=\b[ns]\.)[ \t]+[ew]\b)|(?<=[?？])/i)
 const tentative =
-  /[?？]|\b(?:maybe|may|might|could|possible|possibly|potential|unknown|unconfirmed|unverified|verify|confirm|pending|planned|tbc|tbd|plans? for|subject to)\b|to be (?:confirmed|verified|installed|built)|待核实|待确认|可能|未知|不确定|预计|拟建|待安装|将安装/i
+  /[?？]|\b(?:maybe|may|might|could|if|possible|possibly|potential|unknown|unconfirmed|unverified|verify|confirm|pending|planned|tbc|tbd|n\s*\/\s*a|plans? for|subject to|requires? approval)\b|to be (?:confirmed|verified|installed|built)|(?:待|请|自行)(?:核实|确认)|可能|未知|不确定|预计|拟建|待安装|将安装/i
+const otherProperty =
+  /\b(?:(?:another|other|adjacent|neighbou?ring) (?:units?|homes?|suites?|propert(?:y|ies))|(?:of|for|by) (?:the )?neighbou?rs?)\b|邻居|隔壁/i
 
 function parseDirections(text, codePrefix) {
   let value = normalize(text)
@@ -138,36 +148,44 @@ export function checkDirection(listing, allowed = Object.keys(directions)) {
     if (values.length) evidence.push({ source, values })
   }
   const prefix = yard ? 'ai' : 'bb'
+  const uncertain = (text = '', index = 0) =>
+    tentative.test(text) || alternativeDirections.test(text) || ambiguousBearing.test(text.slice(index))
   // A negative flag applies to its own field or tag. Keep other independent entries.
   const known = (value) =>
     clean(value)
-      .split(/[,，;；·|\n]/)
+      .split(/[,，](?!\s*(?:or\b|或))|[;；·|\n]/i)
       .filter(
         (part) =>
-          !tentative.test(part) &&
+          !uncertain(part) &&
           !/\b(?:no|not|without|false|off|0)\b|(?:[:=(（-]\s*|\b(?:bb|ai)[1-8]\s+)n\b|不是|不朝|非|否|无|没有/i.test(
             part,
           ),
       )
-      .join(' ')
+      .join(',')
       .replace(cityPattern, ' ')
-  const field = known(yard ? listing.rear : listing.exposure).replace(
-    /\b(?:bb|ai)\s*[1-8]\b/gi,
-    (code) => (listing.mode === 'rent' ? '' : code),
-  )
+  const raw = clean(yard ? listing.rear : listing.exposure)
+  const skipCodes = listing.mode === 'rent' || listing.mode === null
+  const field = known(raw).replace(/\b(?:bb|ai)\s*[1-8]\b/gi, (code) => (skipCodes ? '' : code))
   const tagPattern = new RegExp('\\b' + prefix + '[1-8]\\b', 'gi')
-  const tags = listing.mode === 'rent' ? [] : known(listing.features).match(tagPattern) || []
-  add(yard ? 'Rear Yard' : 'Exposure', parseDirections([field, ...tags].join(' '), prefix))
+  const tags = skipCodes ? [] : known(listing.features).match(tagPattern) || []
+  const source = yard ? 'Rear Yard' : 'Exposure'
+  const clues = []
+  if (listing.recheckExposure && raw) {
+    clues.push(source + ' · ' + raw + '，买租已更改，请复核原表的方向代码')
+  } else {
+    if (uncertain(raw) && parseDirections(raw, prefix).length) clues.push(source + ' · ' + raw)
+    add(source, parseDirections([field, ...tags].join(' '), prefix))
+  }
   if (listing.planMatched !== false && listing.planHasNorth !== false) {
     if (yard) add('地块图', parseDirections(known(listing.yardDirection)))
     else add('Floor Plan', parseDirections(known(listing.planDirection)))
   }
   const room = yard ? '(?:\\b(?:back ?yard|rear yard)\\b|后院)' : '(?:\\bliving (?:room|area)\\b|客厅)'
-  const compass = '(?:' + directionPattern.source + ')'
   const aspects = compass + '(?:\\s*(?:and|&|/|和|及|、)\\s*' + compass + ')?'
   const direct = new RegExp(
     room +
-      '\\s*((?:does |is )?(?:not )?(?:faces?|facing)|is(?: not)?|(?:并非|不是|不)?(?:朝向?|向))\\s*(' +
+      '\\s*((?:does |is )?(?:not )?(?:faces?|facing)|is(?: not)?|' +
+      '(?:并非|并不|不是|没有|不|非)?(?:朝向?|向)|(?:不是|是)?(?=[东西南北]{1,2}向))\\s*(' +
       aspects +
       ')(?!\\s+of\\b)|(' +
       aspects +
@@ -177,17 +195,22 @@ export function checkDirection(listing, allowed = Object.keys(directions)) {
   )
   const denied = []
   for (const sentence of sentences(listing.remarks)) {
-    if (tentative.test(sentence)) continue
     const text = sentence
       .replace(/n['’]t\b/gi, ' not')
       .replace(/東/g, '东')
       .replace(cityPattern, ' ')
+    // General unit marketing is a lead only. It cannot establish which way the living room faces.
+    if (!yard && unitFacing.test(text)) clues.push('Public Remarks · ' + sentence.trim())
     for (const match of text.matchAll(direct)) {
+      if (uncertain(text, match.index) || otherProperty.test(text)) {
+        clues.push('Public Remarks · ' + sentence.trim())
+        break
+      }
       const values = parseDirections(match[2] || match[3])
       const before = text.slice(0, match.index)
       if (
-        /not|不|非/i.test(match[1]) ||
-        /(?:\b(?:not|no|without)(?: a| an| the)?|不|非|没有)\s*$/i.test(before)
+        /not|不|非|没有/i.test(match[1]) ||
+        /(?:\b(?:not|no|without|neither|nor)(?: a| an| the)?|不|非|没有)\s*$/i.test(before)
       )
         denied.push({ values, text: sentence.trim() })
       else add('Public Remarks', values)
@@ -198,10 +221,11 @@ export function checkDirection(listing, allowed = Object.keys(directions)) {
     return {
       label,
       status: 'unknown',
-      hasLead: !!denial,
+      hasLead: !!denial || !!clues.length,
       source: yard ? 'Rear Yard · Public Remarks' : 'Exposure · Public Remarks · Floor Plan',
       detail:
         (denial ? denial + '。' : '') +
+        (clues.length ? clues.join('。') + '。' : '') +
         (yard
           ? '缺少后院方向，请核对地块、门牌与前后院。'
           : '请核对同一 Unit 的图纸、指北针和客厅窗户。'),
@@ -277,14 +301,14 @@ function coolingClaim(text) {
     /\b(?:no|without|lacks?|does not have|doesn['’]t have|is not|isn['’]t)(?: in[- ](?:suite|unit))?$|(?:无|没有|不含|不带|未|不能|无法)(?:配备|配有|安装|装|提供)?$/i.test(
       before,
     ) ||
-    /^(?:(?:is |was )?not (?:yet )?(?:installed|included|provided)|未安装|未配备|[:：=]\s*(?:no|none|false|无|没有)$)/i.test(
+    /^(?:(?:is |was )?not (?:yet )?(?:installed|included|provided)|(?:未|没有)(?:安装|配备)|[:：=]\s*(?:n|no|none|false|0|否|无|没有)$)/i.test(
       after,
     )
   )
     return 'no'
   if (
     /\b(?:no|without)\b|无|未|不|没有/i.test(before.split(/[,，]/).at(-1)) ||
-    /\b(?:not|allowed|ready|optional|available|rough(?:ed)?|future|disconnected|out of service|pre[- ]?wired|portable|add|can|permit(?:ted)?|upgrade|prohibited|removed|broken|disabled)\b|n['’]t\b|provision|hook[- ]?up|预留|加装|允许|(?:可|可以|能|计划)(?:安装|装)|不支持|未装|未安装|不能|无法|可选|已拆除/i.test(
+    /\b(?:not|allowed|ready|optional|available|rough(?:ed)?|future|disconnected|out of service|pre[- ]?(?:wired|installation)|wiring|outlets?|portable|add|can|permit(?:ted)?|upgrade|prohibited|removed|broken|disabled|non[- ]?functional)\b|n['’]t\b|provision|hook[- ]?up|预留|加装|允许|(?:可|可以|能|计划)(?:安装|装)|不支持|未装|未安装|不能|无法|不可用|可选|已拆|已坏/i.test(
       text,
     )
   )
@@ -321,21 +345,29 @@ const criteria = {
     clue: /\bBI[48]\b|ocean|sea[ -]view|views? of (?:the )?sea\b|water|river|lake|海景|水景|河景|湖景/i,
     next: '请核实海景范围和观看位置，确认客户是否接受局部海景。',
     claim(text) {
-      if (!/\b(?:ocean|sea)[ -]views?\b|views? of (?:the )?(?:ocean|sea)\b|海景/i.test(text)) return
-      if (/public|shared|rooftop|amenit|common|partial|peek|公共|局部|部分/i.test(text)) return
+      const view = text.match(/\b(?:ocean|sea)[ -]views?\b|views? of (?:the )?(?:ocean|sea)\b|海景/i)
+      if (!view) return
+      if (/public|shared|rooftop|amenit|common|communal|partial|peek|公共|局部|部分/i.test(text)) return
       if (
-        /\b(?:no|without) (?:an? )?(?:(?:ocean|sea)[ -]views?|views? of (?:the )?(?:ocean|sea))\b|(?:无|没有|看不到|不带)海景/i.test(
+        /\b(?:no|without|lacks?|does not have|doesn['’]t have) (?:an? )?(?:(?:ocean|sea)[ -]views?|views? of (?:the )?(?:ocean|sea))\b|(?:无|没有|看不到|不带)海景|海景[:：=]\s*(?:无|没有|否)$/i.test(
           text,
         )
       )
         return 'no'
-      if (/\b(?:not|no|without|nearby|future|blocked|obstructed)\b|n['’]t\b|不|没有/i.test(text)) return
       if (
-        /living room|private balcony|from (?:the |your )?(?:unit|balcony|suite)|客厅|私家阳台/i.test(
-          text,
-        )
+        /\b(?:not|no|without|nearby|future|blocked|obstructed|gone)\b|n['’]t\b|不|没有|遮挡/i.test(text)
+      )
+        return
+      // An explicit viewing location takes priority over an unrelated room in the same sentence.
+      const after = text.slice(view.index + view[0].length).match(/^\s+from\s+(.+)/i)
+      const location = after || text.slice(0, view.index).match(/\bfrom\s+(.+)/i)
+      if (
+        location &&
+        /^(?:the |your |this )?(?:living room|unit|(?:private )?balcony|suite)\b/i.test(location[1])
       )
         return 'yes'
+      if (after) return
+      if (/living room|private balcony|客厅|私家阳台/i.test(text)) return 'yes'
     },
   },
   foreclosure: {
@@ -411,7 +443,7 @@ function checkFeature(listing, key) {
           .split(/[,，]|\b(?:and|but)\b|但是?|并且/i)
           .filter((part) => rule.clue.test(part))
         for (const part of clauses.length > 1 ? clauses : [hit]) {
-          if (tentative.test(part)) continue
+          if (tentative.test(part) || otherProperty.test(part)) continue
           const claim = rule.claim(part.trim())
           if (claim) statuses.add(claim)
         }
@@ -718,6 +750,12 @@ export function withMode(current, mode) {
   }
 }
 
+// A required BC Assessment comparison is a sale search, even on a mixed import.
+// Leave an explicit rent request intact so validation can flag the contradiction.
+export function withAssessmentScope(f) {
+  return f.discount && !f.mode && !f.preferences.includes('discount') ? { ...f, mode: 'sale' } : f
+}
+
 export function validateFilters(f) {
   const problem = validateQuantities(f)
   if (problem) return problem
@@ -731,6 +769,18 @@ export function validateFilters(f) {
   if (f.assessmentYear != null && f.assessmentYear !== 0 && !validAssessmentYear(f.assessmentYear))
     return '请填写四位评估年份。'
   return ''
+}
+
+// The comparison is always list price versus assessed value, with the latter as denominator.
+function isDiscountRequest(clause) {
+  if (!/低|便宜|折扣|\b(?:below|under|lower than|discount|off)\b/.test(clause)) return false
+  const reversed =
+    /(?:评估价?|估值|估价)[^%]*?(?:挂牌价|房价|售价|叫价|标价)|(?:below|under|lower than) (?:the )?(?:list(?:ing)?|asking|sale) price/
+  const ratio = /%\s*of\b|(?:评估价?|估值|估价|assessment|assessed value)\s*的\s*[\d.]/
+  const range = /\d\s*%?\s*(?:到|至|-|–|~|to\b)\s*\d|%.*%/
+  const otherOperator =
+    /不低于|没有低|未低|高于|超过评估|不超过|至多|最多|%\s*(?:以内|以下)|[小少]于|上限|\b(?:above|at most|up to|less than|within|over|not)\b/
+  return ![reversed, ratio, range, otherOperator].some((pattern) => pattern.test(clause))
 }
 
 export function readSearch(text, current = emptyFilters(), scope = 'auto') {
@@ -765,7 +815,7 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
     .replace(/萬/g, '万')
     .replace(/衛/g, '卫')
     .replace(
-      /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten)\b(?=[ -]+(?:bed|bath|br\b|ba\b|to\b))/g,
+      /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten)\b(?=[ -]+(?:bed|bath|br\b|ba\b|to\b|and\b|or\b))/g,
       (word) => 'zero one two three four five six seven eight nine ten'.split(' ').indexOf(word),
     )
     .replace(
@@ -777,9 +827,12 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
       chineseNumber,
     )
     .replace(/(\d+)\s*(?:个?半个?(?:卫(?:生间|浴)?|浴室?)|个?(?:卫(?:生间|浴)?|浴室?)半)/g, '$1.5卫')
-    .replace(/\b(?:no|not) more than|\bnot (?:to )?exceed(?:ing)?/g, 'up to')
-    .replace(/\b(?:no|not) (?:less|fewer) than/g, 'at least')
-    .replace(/(?:不能|不要|不得)(超过|低于|少于|高于|大于|小于)/g, '不$1')
+    .replace(
+      /\b(?:no|not) (?:(?:more|higher|larger|greater) than|over|above)\b|\bnot (?:to )?exceed(?:ing)?/g,
+      'up to',
+    )
+    .replace(/\b(?:no|not) (?:(?:less|fewer|lower|smaller) than|under|below)\b/g, 'at least')
+    .replace(/不[能要得应可](超(?:过)?|低于|少于|高于|大于|小于|多于)/g, '不$1')
     .replace(
       /(?<=\S)\s*(?=(?:空调|冷气|海景|朝向|学区|预算|价格|方向|房型|地区|区域|城市)\s*(?:不限|不要求|无所谓|不变))/g,
       ',',
@@ -792,7 +845,11 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
     .replace(/百分之(\d+(?:\.\d+)?)/g, '$1%')
     .replace(/\b(?:don['’]t|do not)(?: want| need| require)?\b/gi, 'without')
     .replace(
-      /(?<=\S)\s*(?=(?:最好|偏好|必须[有带]|一定要有|不需要|无需|不用|不要(?!求|了)|不想要|不考虑|去掉|取消|移除|排除|加上|加入)\s*\S|\b(?:without|preferably|remove|exclude|ideally|optional|must have|no|add|include)\s)/gi,
+      /(?<!不)但(?:是)?|\bbut\b|(?<=\b(?:optional|required|needed)) and\b|\band (?=optional\b)/g,
+      ',',
+    )
+    .replace(
+      /(?<=\S)\s*(?=(?:最好|偏好|必须[有带]|一定要有|不需要|无需|不用|不要(?!求|了)|不想要|不考虑|去掉|取消|移除|排除|加上|加入)\s*[^\s,;。!?]|\b(?:without|preferably|remove|exclude|ideally|must have|no|add|include)\s)/gi,
       ',',
     )
   const sale = /在售|出售|买房|买一套|购买|\b(?:sale|buy|purchase)\b/i.test(input)
@@ -835,6 +892,8 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
     [/地块|占地|地皮|地大|土地面积|\b(?:lot|land size|land area|acres?)\b/i, '地块面积'],
   ]
   for (const [pattern, name] of unsupported) if (pattern.test(normalized)) ignored.add(name)
+  if (/\bavoid\b|避免|避开/.test(normalized)) ignored.add('指定排除项')
+  if (/[二两2]选[一1]|任选其一|至少满足(?:其中)?一[项个]/.test(normalized)) ignored.add('特征二选一')
   if (
     /(?:不能|不可|不得|排除|不要是|不要有|不是|非|不带|不含)(?:有|是|带|为)?(?:法拍|朝|空调|海景|码头|公寓|独立屋|联排)|(?:不要|不想要|无)法拍|\b(?:must not|no foreclosures?|not a foreclosure|exclude (?:foreclosures?|ac|a\/c|ocean views?)|without foreclosures?)\b/i.test(
       normalized,
@@ -856,7 +915,7 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
     .filter(Boolean)) {
     if (/^(?:预算|价格|学区|方向|朝向|地区|房型|空调|其他|其它|其余).{0,6}不变$/.test(clause)) continue
     const keep = /不变|保持|照旧|unchanged|keep (?:the )?same/i.test(clause)
-    const remove = removePattern.test(clause)
+    const remove = removePattern.test(clause.replace(/\bnot (?:required|needed)\b/g, ''))
     const add = addPattern.test(clause)
     const prefer = preferPattern.test(clause)
     function setSpecial(key, value) {
@@ -923,11 +982,16 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
       if (!mention) continue
       const before = clause.slice(0, mention.index)
       const after = clause.slice(mention.index + mention[0].length)
+      if (
+        /(?:或者?|\bor)\s*(?:有|带|a |an )?$/.test(before) &&
+        Object.values(featurePatterns).some((p) => p.test(before))
+      )
+        ignored.add('特征二选一')
       if (/^\s*(?:不变|保持|照旧|unchanged)/.test(after)) continue
       const negated =
         removePattern.test(before.split(/但|而是|\bbut\b/).at(-1)) ||
         /(?:没有|无|不带|不含|不要有)\s*$/.test(before) ||
-        /^\s*(?:不限|无所谓|不要求|可不要|也不要|不要|不需要|不用|取消|不做要求|is not required)/.test(
+        /^\s*(?:不限|无所谓|不要求|可不要|也?不要|也?不需要|也?不用|取消|不做要求|(?:is )?not (?:required|needed))/.test(
           after,
         )
       setSpecial(key, !negated)
@@ -941,7 +1005,7 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
     if (unknown && !ignored.size) ignored.add('「' + unknown.slice(0, 40) + '」')
     if (/评估|估值|估价|assessment|assessed/i.test(clause)) {
       const year = clause.match(/\b((?:19|20)\d{2})\b/)
-      const discount = clause.match(/(-?\d+(?:\.\d+)?)\s*%/)
+      const discount = clause.match(/(-?(?:\d+(?:\.\d+)?|\.\d+))\s*%/)
       if (year) result.assessmentYear = Number(year[1])
       if (
         remove &&
@@ -953,16 +1017,17 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
       } else if (discount) {
         const rate = Number(discount[1])
         discounts.add(rate)
-        const unsupportedRate =
-          /高于|超过评估|不超过|至多|最多|%\s*(?:以内|以下)|小于|上限|\babove\b|\b(?:at most|up to|less than|within|over (?:the )?assessment)\b|\d\s*%?\s*(?:到|至|-|–|~|to\b)\s*\d|%.*%/.test(
-            clause,
-          )
-        if (rate <= 0 || rate > 100 || unsupportedRate || discounts.size > 1)
+        if (rate <= 0 || rate > 100 || !isDiscountRequest(clause) || discounts.size > 1)
           warnings.push('只支持一个「至少低于评估价」的百分比，须大于零且不超过 100%。')
         else setSpecial('discount', rate)
-      } else if (!keep && !result.discount && !year) {
+      } else if (
+        !keep &&
+        ((!result.discount && !year) || /高于|低|超过|便宜|\b(?:above|below|over|under)\b/.test(clause))
+      ) {
         warnings.push('请注明低于评估价的百分比，例如 15%。')
       }
+    } else if (clause.includes('%')) {
+      ignored.add('未注明评估价的百分比')
     }
   }
   if (locations.length) result.cities = unique([...(addCities ? result.cities : []), ...locations])
@@ -987,8 +1052,7 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
     !result.mode &&
     (Math.max(result.minPrice, result.maxPrice) >= 100_000 ||
       (fresh &&
-        (result.discount ||
-          result.development ||
+        (result.development ||
           result.foreclosure ||
           ((result.type || result.cities.length) &&
             (scope === 'new' || newBrief.test(raw) || explicitNew.test(raw))))))
@@ -1002,7 +1066,7 @@ export function readSearch(text, current = emptyFilters(), scope = 'auto') {
   const noCriteria =
     fresh && Object.keys(empty).every((k) => JSON.stringify(result[k]) === JSON.stringify(empty[k]))
   if (noCriteria && !warnings.length) warnings.push('没能识别新的搜索条件。')
-  return { filters: warnings.length ? previous : result, fresh, warnings }
+  return { filters: warnings.length ? previous : withAssessmentScope(result), fresh, warnings }
 }
 
 export function parseChat(text, current, scope) {

@@ -166,3 +166,10 @@ test('invalid and ambiguous construction dates warn without overwriting prior ye
     assert.doesNotMatch(rest, /\d{4}/, text)
   }
 })
+
+test('both sides of an inclusive year comparison survive repeated qualifiers', () => {
+  expectYear('built no earlier than 1990 and no later than 2010', 1990, 2010)
+  expectYear('建造年份不晚于2010年且不早于1990年', 1990, 2010)
+  expectYear('建于2000年或之后', 2000, 0)
+  expectYear('建造年份必须大于2000年', 2001, 0)
+})

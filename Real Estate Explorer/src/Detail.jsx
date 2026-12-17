@@ -16,7 +16,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import { special, dirs, groups, types, money } from './model.js'
-import { assessmentDetail, gapText, validAssessmentYear } from './assessment.js'
+import { assessment, assessmentDetail, gapText, validAssessmentYear } from './assessment.js'
 import { mapDisagrees, schoolMapHint } from './engine.js'
 import { amountStep, measurements } from './budget.js'
 import { validYear, MIN_YEAR, MAX_YEAR } from './year.js'
@@ -137,7 +137,7 @@ export function Listing({ r, isSaved, onSave, open, isNew }) {
           })}
           {!checks.length && (
             <span className="pill">
-              {r.status || (r.mode === 'rent' ? '出租' : '出售')} · {r.id}
+              {r.status || (r.mode === 'rent' ? '出租' : r.mode === null ? '买租待查' : '出售')} · {r.id}
             </span>
           )}
           {gap !== null && gap >= 0 && !checks.some((c) => c.key === 'discount') && (
@@ -166,7 +166,7 @@ function EditFacts({ r, apply }) {
   const yearText = form.yearBuilt ?? (validYear(r.yearBuilt) || '')
   const year = validYear(yearText)
   const invalidYear = yearText !== '' && !year
-  const put = (key, v) => set({ ...form, [key]: v })
+  const put = (key, v) => set({ ...form, [key]: v, ...(key === 'mode' ? { price: null } : {}) })
   const val = (k) => (form[k] === undefined ? (r[k] ?? '') : (form[k] ?? ''))
   const invalidAssessment = val('assessmentYear') !== '' && !validAssessmentYear(val('assessmentYear'))
   const field = (k, name, kind = 'text') => (
@@ -217,7 +217,7 @@ function EditFacts({ r, apply }) {
         {select('type', '房型', types)}
         {select('mode', '交易类型', { sale: '出售', rent: '出租' })}
         {field('city', 'City')}
-        {field('price', '挂牌价 · CAD', 'number')}
+        {field('price', val('mode') === 'rent' ? '月租 · CAD' : '挂牌价 · CAD', 'number')}
         {field('beds', '房', 'number')}
         {field('baths', '卫', 'number')}
         <div className="field">
@@ -246,7 +246,7 @@ function EditFacts({ r, apply }) {
         {field('lotSqft', '地块 ft²', 'number')}
         {field('lat', '纬度', 'number')}
         {field('lng', '经度', 'number')}
-        {r.type === 'house' && (
+        {val('type') === 'house' && (
           <label className="field">
             已核实位于 FTNA
             <select
@@ -259,7 +259,7 @@ function EditFacts({ r, apply }) {
             </select>
           </label>
         )}
-        {r.type === 'house'
+        {val('type') === 'house'
           ? field('rear', '后院朝向')
           : select('planDirection', '户型图客厅朝向', dirs)}
         {['ac', 'ocean', 'dock', 'foreclosure', 'development'].map((k) => (
@@ -285,6 +285,9 @@ function EditFacts({ r, apply }) {
           placeholder="例如 School Locator · 按门牌复核"
         />
       </label>
+      {form.mode !== undefined && !val('price') && (
+        <p className="hint">交易类型已变更，请重新填写对应价格。留空将标为待查。</p>
+      )}
       {invalidAssessment && (
         <p className="warning" role="alert">
           评估年份需为四位年份，例如 2026。
@@ -296,9 +299,15 @@ function EditFacts({ r, apply }) {
     </form>
   )
 }
-export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasChanges }) {
+export function Detail({ r, trial, filters, review, apply, isSaved, onSave, clear, hasChanges }) {
   const [edit, set] = useState(false),
     [orient, show] = useState(false)
+  // Opening a trial must keep its year and threshold. Recheck after edits to this listing.
+  const comparison = !trial
+    ? r.comparison
+    : trial.row === r
+      ? trial.comparison
+      : assessment(r, trial.year, trial.comparison.threshold)
   const active = r.checks.filter((c) => special[c.key]),
     basic = r.checks.filter((c) => !special[c.key])
   const yard = r.type === 'house',
@@ -358,7 +367,7 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
         </a>
       )}
       <section className="block">
-        <h3>匹配依据</h3>
+        <h3>{trial ? '当前筛选 · ' : ''}匹配依据</h3>
         {active.length === 0 && basic.length === 0 && (
           <p className="hint">当前没有筛选条件，显示本批次的所有房源。</p>
         )}
@@ -423,7 +432,12 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
         <p>
           {r.assessed ? money(r.assessed) + ' · ' + (r.assessmentYear || '年份待查') : '未提供评估总额'}
         </p>
-        <p>{assessmentDetail(r.comparison)}</p>
+        {trial && (
+          <b>
+            {trial.year || '按房源年份'} · 试算低于估值 ≥ {comparison.threshold}% · 尚未应用
+          </b>
+        )}
+        <p>{assessmentDetail(comparison)}</p>
         <a className="external" href="https://www.bcassessment.ca/" target="_blank" rel="noreferrer">
           BC Assessment <ExternalLink size={13} />
         </a>

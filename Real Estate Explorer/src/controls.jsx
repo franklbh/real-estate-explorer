@@ -28,13 +28,14 @@ import {
   CalendarDays,
   Scan,
 } from 'lucide-react'
-import { emptyFilters, validateFilters, canonicalCity } from './engine.js'
+import { emptyFilters, validateFilters, canonicalCity, withAssessmentScope } from './engine.js'
 import { scenarios } from './demo.js'
 import TableInput from './TableInput.jsx'
 import { measurements, amountStep } from './budget.js'
 import { appendBatch, parseListings, previewFields } from './import.js'
 import {
   names,
+  identity,
   types,
   special,
   activeKeys,
@@ -364,7 +365,8 @@ export function FilterForm({ filters, onApply, cities }) {
   const [f, set] = useState(filters),
     [city, setCity] = useState('')
   const change = (k, v) => set((x) => toggle(x, k, v))
-  const problem = validateFilters(f)
+  const proposed = withAssessmentScope(f)
+  const problem = validateFilters(proposed)
   const addCity = () => {
     const value = canonicalCity(city)
     if (!value) return
@@ -427,7 +429,7 @@ export function FilterForm({ filters, onApply, cities }) {
         e.preventDefault()
         if (problem) return
         onApply({
-          ...f,
+          ...proposed,
           school: f.school.trim(),
           zone: f.zone.trim(),
           cities: city.trim() ? [...new Set([...f.cities, canonicalCity(city)])] : f.cities,
@@ -545,6 +547,7 @@ export function FilterForm({ filters, onApply, cities }) {
             {field('assessmentYear', 'BC Assessment 年份', '按房源', true)}
             {!!f.discount && pref('discount')}
           </div>
+          {proposed.mode !== f.mode && <p className="hint">估值为必需条件，将只筛选出售房源。</p>}
           {['ac', 'ocean', 'dock', 'foreclosure', 'development'].map((k) => (
             <div className="feature row" key={k}>
               <label>
@@ -612,7 +615,7 @@ export function ColumnCoverage({ batch }) {
   )
 }
 
-export function Importer({ incoming, onLoad, current }) {
+export function Importer({ incoming, onLoad, current, facts }) {
   const [text, set] = useState(incoming?.text || '')
   const [input, preview] = useState(incoming)
   const [error, fail] = useState('')
@@ -627,8 +630,10 @@ export function Importer({ incoming, onLoad, current }) {
   }, [input])
   const result = useMemo(() => {
     if (!parsed || parsed.error) return null
-    return current && append ? appendBatch(current, parsed) : { batch: parsed }
-  }, [current, append, parsed])
+    return current && append
+      ? appendBatch(current, parsed, (row) => facts[identity(row)])
+      : { batch: parsed }
+  }, [current, append, parsed, facts])
   const message = error || parsed?.error
   return (
     <>

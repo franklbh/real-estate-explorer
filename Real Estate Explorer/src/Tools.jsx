@@ -9,7 +9,13 @@ import {
   Upload,
 } from 'lucide-react'
 import { assessment, assessmentDetail } from './assessment.js'
-import { canonicalCity, checkDirection, validateFilters, mapDisagrees } from './engine.js'
+import {
+  canonicalCity,
+  checkDirection,
+  validateFilters,
+  mapDisagrees,
+  withAssessmentScope,
+} from './engine.js'
 import { links } from './geo.js'
 import { landReview } from './land.js'
 import { money } from './model.js'
@@ -85,11 +91,13 @@ function inspect(row, tool, filters, percent, year) {
         : assessment(row, year, percent)
     if (comparison.issue)
       return {
+        comparison,
         label: row.mode === 'rent' ? '出租不适用' : '待核实',
         detail: comparison.issue,
         pending: row.mode !== 'rent',
       }
     return {
+      comparison,
       label: comparison.meets ? '达标' : '未达标',
       detail: row.assessmentYear + ' 年 · ' + money(row.assessed) + ' · ' + assessmentDetail(comparison),
       meets: comparison.meets,
@@ -153,13 +161,12 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
   const [year, setYear] = useState(filters.assessmentYear || 0)
   const source = all ? rows : visible
   const discount = tool === 'discount'
-  const proposed = {
+  const proposed = withAssessmentScope({
     ...filters,
-    mode: filters.mode || 'sale',
     discount: percent,
     assessmentYear: year,
     preferences: filters.preferences.filter((k) => k !== 'discount'),
-  }
+  })
   const issue =
     discount &&
     (!percent || percent <= 0 || percent > 100
@@ -287,8 +294,14 @@ export default function Tools({ rows, visible, filters, geo, open, join, apply, 
           只看需复查
         </label>
       </div>
-      {filtered.slice(0, limit).map(({ row, label, detail }) => (
-        <button key={row.uid} className="choice tool-row" onClick={() => open(row)}>
+      {filtered.slice(0, limit).map(({ row, label, detail, comparison }) => (
+        <button
+          key={row.uid}
+          className="choice tool-row"
+          onClick={() =>
+            open(row, comparison && comparison !== row.comparison ? { row, comparison, year } : null)
+          }
+        >
           <div>
             <b>{row.address || row.id}</b>
             <small>

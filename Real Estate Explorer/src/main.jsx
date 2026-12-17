@@ -23,7 +23,7 @@ import {
   Check,
 } from 'lucide-react'
 import { useWorkspace } from './store.js'
-import { emptyFilters, readSearch } from './engine.js'
+import { emptyFilters, readSearch, withAssessmentScope } from './engine.js'
 import { report } from './report.js'
 import { demo, scenarios } from './demo.js'
 import { loadGeo } from './geo.js'
@@ -31,8 +31,7 @@ import {
   groups,
   names,
   initial,
-  prepareListing,
-  scorePrepared,
+  createBatchReader,
   retainedDecisions,
   appendDecisions,
   isCandidate,
@@ -79,29 +78,16 @@ const summary = (f) =>
     .map((k) => label(k, f))
     .join(' · ') || '全部房源'
 
-// The two rounds share the same local evidence. Geography depends on the
-// batch and corrected facts, never on budget or other search refinements.
 function useAnalysis(s, source, geo) {
-  const prepare = useMemo(() => {
-    const prepared = []
-    return (i) => (prepared[i] ??= prepareListing(source[i], s.facts, geo))
-  }, [source, s.facts, geo])
-  const inputs = useMemo(
-    () => ({ filters: s.filters, manual: s.manual, prepare }),
-    [s.filters, s.manual, prepare],
-  )
+  const read = useMemo(() => createBatchReader(geo), [geo])
+  const { facts, manual, filters } = s
+  const score = useMemo(() => {
+    const state = { facts, manual, filters }
+    return (i, compare) => read(source[i], state, compare)
+  }, [source, facts, manual, filters, read])
   const [output, set] = useState(null)
-  const completed = useRef()
   useEffect(() => {
     const rows = []
-    const last = completed.current
-    // A comparison must use the same batch, facts, map and manual decisions.
-    const prior =
-      last?.inputs.prepare === prepare &&
-      last.inputs.manual === inputs.manual &&
-      last.inputs.filters === s.previous?.filters
-        ? last.rows
-        : null
     let index = 0,
       timeout,
       nextPaint = 0
@@ -109,14 +95,13 @@ function useAnalysis(s, source, geo) {
       const until = performance.now() + 12
       do {
         if (index >= source.length) break
-        rows.push(scorePrepared(prepare(index++), inputs.filters, inputs.manual))
-      } while (performance.now() < until && index % 150 !== 0)
+        rows.push(score(index++))
+      } while (performance.now() < until)
       if (index === source.length) {
-        completed.current = { rows, inputs }
-        set({ rows, inputs, prior })
+        set({ rows, score })
       } else {
         if (performance.now() >= nextPaint) {
-          set({ rows: [...rows], inputs, prior })
+          set({ rows: [...rows], score })
           nextPaint = performance.now() + 80
         }
         timeout = setTimeout(step, 16)
@@ -124,15 +109,15 @@ function useAnalysis(s, source, geo) {
     }
     step()
     return () => clearTimeout(timeout)
-  }, [inputs, source, prepare, s.previous])
-  const rows = output?.inputs === inputs ? output.rows : []
-  return { rows, prepare, prior: output?.prior, busy: rows.length < source.length }
+  }, [score, source])
+  const rows = output?.score === score ? output.rows : []
+  return { rows, score, busy: rows.length < source.length }
 }
 
 function App({ s, update, error }) {
   const [geo, setGeo] = useState(null)
   const [tab, setTab] = useState('all'),
-    [reason, setReason] = useState(''),
+    [reason, setReason] = useState(null),
     [favorites, fav] = useState(false),
     [limit, more] = useState(36)
   const [sort, setSort] = useState('best'),
@@ -140,18 +125,18 @@ function App({ s, update, error }) {
   const [modal, show] = useState(''),
     [incoming, receive] = useState(null)
   const [toolsOpen, setToolsOpen] = useState(false)
-  const [selected, select] = useState(''),
+  const [{ uid: selected, trial }, select] = useState({}),
     [mobile, expand] = useState(false)
   const [notice, notify] = useState('')
   const main = useRef(null)
   const imports = useRef(0)
   const source = s.batch?.listings || demo
-  const { rows, busy, prepare, prior } = useAnalysis(s, source, geo)
+  const { rows, busy, score } = useAnalysis(s, source, geo)
   const analysis = useMemo(() => report(rows, s.filters, !s.batch), [rows, s.filters, s.batch])
   const { stats } = analysis
-  const activeReason = (tab === 'review' ? analysis.review : analysis.reasons).find(
-    ({ key }) => key === reason,
-  )
+  const activeReason =
+    reason &&
+    (tab === 'review' ? analysis.review : analysis.reasons).find(({ key }) => key === reason.key)
   const picked = useMemo(() => new Set(s.picks), [s.picks])
   const favoriteRows = useMemo(() => rows.filter((r) => picked.has(r.uid)), [rows, picked])
   const selectedRow = useMemo(() => {
@@ -159,14 +144,14 @@ function App({ s, update, error }) {
     const known = rows.find((r) => r.uid === selected)
     if (known || !busy) return known
     const index = source.findIndex((x) => identity(x) === selected)
-    return index < 0 ? null : scorePrepared(prepare(index), s.filters, s.manual)
-  }, [selected, modal, rows, busy, source, prepare, s.filters, s.manual])
+    return index < 0 ? null : score(index)
+  }, [selected, modal, rows, busy, source, score])
   const prev = s.previous
   const comparePrevious = !!prev && (!prev.fresh || modal === 'compare')
   const past = useMemo(() => {
     if (!comparePrevious || busy) return null
-    return prior || source.map((_, i) => scorePrepared(prepare(i), prev.filters, s.manual))
-  }, [comparePrevious, prev, source, prepare, s.manual, busy, prior])
+    return source.map((_, i) => score(i, prev.filters))
+  }, [comparePrevious, prev, source, score, busy])
   const change = useMemo(() => past && moves(past, rows), [past, rows])
   const newUids = useMemo(
     () => new Set(prev?.fresh ? [] : change?.added.map((x) => x.uid)),
@@ -178,15 +163,11 @@ function App({ s, update, error }) {
         favorites
           ? favoriteRows
           : rows.filter((r) =>
-              activeReason
-                ? activeReason.items.has(r)
-                : tab === 'all'
-                  ? isCandidate(r)
-                  : tab === r.group,
+              reason ? activeReason?.items.has(r) : tab === 'all' ? isCandidate(r) : tab === r.group,
             ),
         sort,
       ),
-    [favorites, favoriteRows, rows, activeReason, tab, sort],
+    [favorites, favoriteRows, rows, reason, activeReason, tab, sort],
   )
   const repage = () => {
     more(36)
@@ -194,11 +175,12 @@ function App({ s, update, error }) {
   }
   const close = () => {
     show('')
+    select({})
     receive(null)
   }
   const resetGroup = () => {
     setTab('all')
-    setReason('')
+    setReason(null)
     fav(false)
     expand(false)
     repage()
@@ -209,8 +191,8 @@ function App({ s, update, error }) {
     setToolsOpen(false)
     resetGroup()
   }, [s.batchRevision])
-  const openDetail = (r) => {
-    select(r.uid)
+  const openDetail = (r, trial) => {
+    select({ uid: r.uid, trial })
     show('detail')
   }
   useEffect(() => {
@@ -295,10 +277,18 @@ function App({ s, update, error }) {
     }
     apply(filters, reset ? '' : message, fresh, fresh ? 'new' : 'refine')
   }
-  function usePrevious(h) {
+  function removeFilter(key) {
+    const next = toggle(s.filters, key, emptyFilters()[key])
+    if (key === 'mode' && withAssessmentScope(next).mode !== next.mode) {
+      notify('估值为必需条件，请先移除估值要求或改为偏好。')
+      return
+    }
+    apply(next, '移除' + names[key])
+  }
+  function restoreSearch(h) {
     const next = snapshot()
     update({
-      filters: { ...emptyFilters(), ...h.filters },
+      filters: withAssessmentScope({ ...emptyFilters(), ...h.filters }),
       previous: null,
       history: [next, ...s.history].slice(0, 25),
       chat: h.chat || [],
@@ -362,7 +352,7 @@ function App({ s, update, error }) {
   }
   const blank = () => apply(emptyFilters(), '', true)
   const chooseTab = (t) => {
-    setReason('')
+    setReason(null)
     setTab(t)
     repage()
   }
@@ -414,14 +404,14 @@ function App({ s, update, error }) {
       <div className={'shell ' + (mobile ? 'show-agent' : '')}>
         <ChatPanel
           s={s}
-          go={() => usePrevious(prev)}
+          go={() => restoreSearch(prev)}
           send={send}
           show={show}
           analysis={analysis}
           reset={blank}
           busy={busy}
           close={() => expand(false)}
-          remove={(k) => apply(toggle(s.filters, k, emptyFilters()[k]), '移除' + names[k])}
+          remove={removeFilter}
         />
         <main ref={main}>
           <div className="results">
@@ -430,7 +420,7 @@ function App({ s, update, error }) {
               <div>
                 <h1>
                   {favorites ? '收藏夹' : '房源结果'}
-                  <span>{favorites ? favoriteRows.length : stats.all}</span>
+                  <span>{visible.length}</span>
                 </h1>
                 <div className="progress" aria-live="polite">
                   <span className={busy ? 'spinner' : 'complete'}>
@@ -537,10 +527,9 @@ function App({ s, update, error }) {
             {tab === 'unknown' && !favorites && (
               <p className="notice">这些房源还没有足够的线索判断特殊要求。可以打开详情逐项补充资料。</p>
             )}
-            {activeReason && !favorites && (
+            {reason && !favorites && (
               <div className="notice">
-                {tab === 'review' ? '待核实' : '首个不符条件'} · {activeReason.label} ·{' '}
-                {activeReason.count} 套
+                {tab === 'review' ? '待核实' : '首个不符条件'} · {reason.label} · {visible.length} 套
                 <button className="textbtn" onClick={() => chooseTab(tab)}>
                   查看所有{groups[tab]}
                 </button>
@@ -628,6 +617,7 @@ function App({ s, update, error }) {
             <Detail
               key={selectedRow.uid}
               r={selectedRow}
+              trial={trial}
               filters={s.filters}
               isSaved={picked.has(selected)}
               onSave={() => save(selectedRow)}
@@ -637,9 +627,11 @@ function App({ s, update, error }) {
               hasChanges={s.manual[selected] || s.facts[selected]}
             />
           )}
-          {modal === 'import' && <Importer incoming={incoming} onLoad={importBatch} current={s.batch} />}
+          {modal === 'import' && (
+            <Importer incoming={incoming} onLoad={importBatch} current={s.batch} facts={s.facts} />
+          )}
           {modal === 'scenario' && <Scenarios onScenario={chooseScenario} />}
-          {modal === 'history' && <HistoryList history={s.history} apply={usePrevious} />}
+          {modal === 'history' && <HistoryList history={s.history} apply={restoreSearch} />}
           {modal === 'report' && (
             <div className="mbody report">
               <p className="hint">{analysis.basis}</p>
@@ -662,7 +654,7 @@ function App({ s, update, error }) {
                           onClick={() => {
                             resetGroup()
                             setTab(group)
-                            setReason(key)
+                            setReason({ key, label })
                             close()
                           }}
                         >
@@ -713,7 +705,7 @@ function App({ s, update, error }) {
                   </div>
                 ),
               )}
-              <button className="btn" onClick={() => usePrevious(prev)}>
+              <button className="btn" onClick={() => restoreSearch(prev)}>
                 恢复上一轮筛选
               </button>
             </div>
