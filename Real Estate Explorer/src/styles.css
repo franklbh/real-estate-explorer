@@ -1918,3 +1918,137 @@ summary {
 .report .choice b {
   font-weight: 550;
 }
+.modal.toolbox {
+  width: min(630px, 96vw);
+}
+.workspace-tools {
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+.tool-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+  background: #f3f4fa;
+}
+.tool-tabs button {
+  font-size: 13px;
+  color: var(--sub);
+  border-radius: 9px;
+  height: 36px;
+}
+.tool-tabs button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 4px #34377816;
+  color: var(--brand);
+  font-weight: 600;
+}
+.tool-scope {
+  margin: 17px 0 10px;
+  justify-content: space-between;
+}
+.tool-scope select {
+  width: auto;
+  font-size: 13px;
+}
+.tool-scope span,
+.tool-row small {
+  font-size: 12px;
+  color: var(--sub);
+}
+.tool-calc,
+.address-lookup,
+.coverage {
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.coverage {
+  background: white;
+}
+.coverage .data-line {
+  font-size: 12px;
+  padding: 6px 0;
+}
+.address-lookup .field {
+  margin: 8px 0;
+}
+.address-lookup summary,
+.coverage summary {
+  color: var(--brand);
+  cursor: pointer;
+  font-weight: 540;
+}
+.workspace-tools input[type='search'] {
+  margin: 10px 0;
+}
+.tool-row {
+  border-top: 1px solid var(--bd);
+  border-radius: 0;
+  padding: 12px 0;
+  gap: 8px;
+}
+.tool-row:first-of-type {
+  margin-top: 10px;
+}
+.tool-row div {
+  flex: 1;
+}
+.tool-row small {
+  display: block;
+}
+.tool-row span {
+  color: var(--brand);
+  background: var(--soft);
+  padding: 3px 7px;
+  font-size: 11px;
+  border-radius: 7px;
+  max-width: 92px;
+}
+.tool-row p {
+  margin-bottom: 0;
+}
+@media (max-width: 450px) {
+  .tool-tabs button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .tool-tabs svg {
+    display: none;
+  }
+  .workspace-tools {
+    padding: 13px;
+    scrollbar-gutter: auto;
+  }
+  .tool-row span {
+    max-width: 73px;
+  }
+  .tool-calc .row {
+    flex-wrap: wrap;
+  }
+}
+
+.progress .verify {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--soft);
+  font-weight: 580;
+  gap: 4px;
+}
+.progress .verify:hover {
+  background: #e4e1ff;
+}
+@media (max-width: 450px) {
+  .tabs button {
+    flex-direction: column;
+    gap: 0;
+    height: 48px;
+    justify-content: center;
+  }
+  .tabs button span {
+    font-size: 11px;
+  }
+}

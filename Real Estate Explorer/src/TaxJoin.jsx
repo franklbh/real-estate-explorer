@@ -1,10 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react'
-import { Download, FileSpreadsheet } from 'lucide-react'
+import React, { useMemo, useState } from 'react'
+import TableInput from './TableInput.jsx'
+import { Download } from 'lucide-react'
 import { download, money } from './model.js'
 import { prepareTaxJoin, taxTemplate } from './taxJoin.js'
 
 export default function TaxJoin({ listings, onApply }) {
-  const file = useRef(null)
   const [text, setText] = useState('')
   const [fileError, setFileError] = useState('')
   const report = useMemo(() => {
@@ -16,20 +16,6 @@ export default function TaxJoin({ listings, onApply }) {
     }
   }, [listings, text])
 
-  async function openFile(selected) {
-    if (!selected) return
-    setText('')
-    setFileError('')
-    if (selected.size > 15000000) return setFileError('请选择 15 MB 以内的文件。')
-    try {
-      const contents = await selected.text()
-      if (!contents.trim()) setFileError('文件为空，请检查评估表。')
-      setText(contents)
-    } catch {
-      setFileError('无法读取文件，请改用粘贴。')
-    }
-  }
-
   const patches = report?.patches || []
   const issues = report?.issues || []
   return (
@@ -38,50 +24,26 @@ export default function TaxJoin({ listings, onApply }) {
         <p className="hint">
           按 PID 或 ML # 精确匹配本批次。请使用 BC Assessment 总额和评估年，勿填地税或 Tax Year。
         </p>
-        <button
-          type="button"
-          className="drop"
-          onClick={() => file.current.click()}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            openFile(event.dataTransfer.files[0])
+        <TableInput
+          title="选择或拖入评估表 CSV / TSV"
+          hint="Actual Total · Assessment Year"
+          label="或粘贴带表头的评估表"
+          placeholder="ML #,PID,Actual Total,Assessment Year,Multi Parcel"
+          value={text}
+          onChange={(contents, _, error = '') => {
+            setFileError(error)
+            setText(contents)
           }}
         >
-          <FileSpreadsheet />
-          <b>选择或拖入评估表 CSV / TSV</b>
-          <small>Actual Total · Assessment Year</small>
-        </button>
-        <input
-          hidden
-          type="file"
-          accept=".csv,.tsv,.txt"
-          ref={file}
-          onChange={(event) => {
-            openFile(event.target.files[0])
-            event.target.value = ''
-          }}
-        />
-        <button
-          type="button"
-          className="textbtn"
-          onClick={() => download('\uFEFF' + taxTemplate(listings), 'assessment-template.csv')}
-        >
-          <Download size={14} />
-          下载含本批次编号的模板
-        </button>
-        <label className="field paste">
-          或粘贴带表头的评估表
-          <textarea
-            rows="4"
-            value={text}
-            placeholder="ML #,PID,Actual Total,Assessment Year,Multi Parcel"
-            onChange={(event) => {
-              setFileError('')
-              setText(event.target.value)
-            }}
-          />
-        </label>
+          <button
+            type="button"
+            className="textbtn"
+            onClick={() => download('\uFEFF' + taxTemplate(listings), 'assessment-template.csv')}
+          >
+            <Download size={14} />
+            下载含本批次编号的模板
+          </button>
+        </TableInput>
         {(fileError || report?.error) && (
           <p className="warning" role="alert">
             {fileError || report.error}

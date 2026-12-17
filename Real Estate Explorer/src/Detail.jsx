@@ -16,6 +16,9 @@ import {
   Pencil,
 } from 'lucide-react'
 import { special, dirs, groups, types, money } from './model.js'
+import { assessmentDetail, gapText, validAssessmentYear } from './assessment.js'
+import { mapDisagrees, schoolMapHint } from './engine.js'
+import { amountStep, measurements } from './budget.js'
 import { validYear, MIN_YEAR, MAX_YEAR } from './year.js'
 import { links } from './geo.js'
 import { landReview, burnabyGuide } from './land.js'
@@ -29,15 +32,13 @@ function factLabel(c, r) {
     }
     return c.label + (c.status === 'no' ? '不符' : '待查')
   }
-  if (c.key === 'discount' && r.gap != null)
-    return (r.gap >= 0 ? '低于' : '高于') + '估值 ' + Math.abs(r.gap).toFixed(1) + '%'
-  if (c.key === 'development' && landReview(r)) return landReview(r).title
+  if (c.key === 'discount' && r.gap != null) return gapText(r.comparison, 1)
+  if (r.override[c.key]) return special[c.key] + ' · 人工' + (c.status === 'yes' ? '确认' : '否定')
+  if (c.key === 'development') return landReview(r)?.title || c.label
   if (c.key === 'zone' && (r.zone || r.zoneHint)) return 'Zoning ' + (r.zone || r.zoneHint)
-  if (c.key === 'school' && (r.school || r.schoolHint)) return r.school || r.schoolHint
-  if (c.key === 'directions' && c.status === 'yes' && !r.override.directions) {
-    const text = c.detail.match(/(东南|东北|西北|西南|东|南|西|北) [NESW]/)?.[1]
-    if (text) return (r.type === 'house' ? '后院朝' : '客厅朝') + text
-  }
+  if (c.key === 'school') return c.evidence || c.label
+  if (c.key === 'directions' && c.direction)
+    return (r.type === 'house' ? '后院朝' : '客厅朝') + dirs[c.direction]
   return special[c.key] || c.label
 }
 export function Photo({ r }) {
@@ -141,7 +142,7 @@ export function Listing({ r, isSaved, onSave, open, isNew }) {
           )}
           {gap !== null && gap >= 0 && !checks.some((c) => c.key === 'discount') && (
             <span className="gaptext" title={'低于 ' + r.assessmentYear + ' BC Assessment'}>
-              低于估值 {gap.toFixed(1)}%
+              {gapText(r.comparison, 1)}
             </span>
           )}
         </div>
@@ -150,6 +151,16 @@ export function Listing({ r, isSaved, onSave, open, isNew }) {
   )
 }
 
+const numericFields = {
+  price: { min: amountStep, step: amountStep },
+  assessed: { min: amountStep, step: amountStep },
+  lotSqft: { min: amountStep, step: 'any' },
+  lat: { min: -90, max: 90, step: 'any' },
+  lng: { min: -180, max: 180, step: 'any' },
+}
+for (const { field, step } of measurements)
+  numericFields[field] = { min: field === 'sqft' ? step : 0, step }
+
 function EditFacts({ r, apply }) {
   const [form, set] = useState({})
   const yearText = form.yearBuilt ?? (validYear(r.yearBuilt) || '')
@@ -157,12 +168,13 @@ function EditFacts({ r, apply }) {
   const invalidYear = yearText !== '' && !year
   const put = (key, v) => set({ ...form, [key]: v })
   const val = (k) => (form[k] === undefined ? (r[k] ?? '') : (form[k] ?? ''))
+  const invalidAssessment = val('assessmentYear') !== '' && !validAssessmentYear(val('assessmentYear'))
   const field = (k, name, kind = 'text') => (
     <label className="field">
       {name}
       <input
         type={kind}
-        step="any"
+        {...numericFields[k]}
         value={val(k)}
         onChange={(e) =>
           put(
@@ -193,8 +205,11 @@ function EditFacts({ r, apply }) {
       className="factform"
       onSubmit={(e) => {
         e.preventDefault()
-        if (invalidYear) return
-        apply(form.yearBuilt === undefined ? form : { ...form, yearBuilt: year || null })
+        if (invalidYear || invalidAssessment) return
+        const patch = { ...form }
+        if (form.yearBuilt !== undefined) patch.yearBuilt = year || null
+        if (form.planDirection) Object.assign(patch, { planMatched: true, planHasNorth: true })
+        apply(patch)
       }}
     >
       <p className="hint">仅修改当前挂牌的本地副本。核对相同地址、Unit 与年份后再填写。</p>
@@ -270,7 +285,12 @@ function EditFacts({ r, apply }) {
           placeholder="例如 School Locator · 按门牌复核"
         />
       </label>
-      <button className="btn primary" type="submit" disabled={invalidYear}>
+      {invalidAssessment && (
+        <p className="warning" role="alert">
+          评估年份需为四位年份，例如 2026。
+        </p>
+      )}
+      <button className="btn primary" type="submit" disabled={invalidYear || invalidAssessment}>
         保存资料
       </button>
     </form>
@@ -320,10 +340,14 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
       )}
       {orient && (
         <Orientation
-          key={r.id}
+          key={yard ? 'yard' : 'room'}
           yard={yard}
           onApply={(dir) => {
-            apply({ [yard ? 'yardDirection' : 'planDirection']: dir })
+            apply({
+              [yard ? 'yardDirection' : 'planDirection']: dir,
+              planMatched: true,
+              planHasNorth: true,
+            })
             show(false)
           }}
         />
@@ -399,15 +423,7 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
         <p>
           {r.assessed ? money(r.assessed) + ' · ' + (r.assessmentYear || '年份待查') : '未提供评估总额'}
         </p>
-        <p>
-          {r.gap == null
-            ? '补全同一物业的评估年份和金额后可比较。'
-            : '挂牌价比评估总额' +
-              (r.gap >= 0 ? '低 ' : '高 ') +
-              Math.abs(r.gap).toFixed(2) +
-              '% · 相差 ' +
-              money(Math.abs(r.assessed - r.price) || 0).replace('价格待查', '$0')}
-        </p>
+        <p>{assessmentDetail(r.comparison)}</p>
         <a className="external" href="https://www.bcassessment.ca/" target="_blank" rel="noreferrer">
           BC Assessment <ExternalLink size={13} />
         </a>
@@ -417,21 +433,27 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
           <MapPinned />
           学区与土地
         </h3>
-        {r.schoolHint && r.school && r.school !== r.schoolHint && (
-          <p className="warning">地图学区提示 {r.schoolHint}，请核对学年及门牌。</p>
+        {mapDisagrees(r, 'school') && (
+          <p className="warning">地图学区提示 {schoolMapHint(r, r.school)}，请核对学年及门牌。</p>
         )}
-        {r.zoneHint && r.zone && r.zone !== r.zoneHint && (
+        {mapDisagrees(r, 'zone') && (
           <p className="warning">地图分区提示 {r.zoneHint}，请复核最新地块资料。</p>
         )}
+        {r.school && (
+          <div className="data-line">
+            <span>核实记录</span>
+            <b>
+              {r.school} · {r.schoolYear || '学年待核实'}
+            </b>
+          </div>
+        )}
         <div className="data-line">
-          <span>学区</span>
-          <b>
-            {r.school
-              ? r.school + ' ' + (r.schoolYear || '学年待核实')
-              : r.schoolHint
-                ? r.schoolHint + ' · 地图初筛'
-                : '待核实'}
-          </b>
+          <span>中学 · 地图初筛</span>
+          <b>{r.schoolHint || '待核实'}</b>
+        </div>
+        <div className="data-line">
+          <span>小学 · 地图初筛</span>
+          <b>{r.elementaryHint || '待核实'}</b>
         </div>
         <div className="data-line">
           <span>Zoning</span>
@@ -463,7 +485,7 @@ export function Detail({ r, filters, review, apply, isSaved, onSave, clear, hasC
           </div>
         )}
         {r.info && <p>{r.info}</p>}
-        {!r.info && <p>填写经纬度可匹配本地覆盖范围内的地图。按门牌和学年核实学区。</p>}
+        {!r.info && <p>本地门牌未匹配。请核对城市、门牌和 Unit，或补充经纬度。</p>}
         <p>开发潜力需逐宗核对用途、地块、退距、基础设施和审批。规划用地不代表已获批。</p>
         <div className="external-list">
           {links(r.city).map((l) => (

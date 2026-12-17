@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useRef, useEffect, useMemo, useState } from 'react'
 import {
   ArrowUp,
   Plus,
@@ -15,7 +15,6 @@ import {
   Tag,
   ChevronRight,
   House,
-  FileSpreadsheet,
   X,
   Download,
   ArrowRight,
@@ -27,10 +26,13 @@ import {
   Blocks,
   History,
   CalendarDays,
+  Scan,
 } from 'lucide-react'
-import { emptyFilters, validateFilters, withMode } from './engine.js'
+import { emptyFilters, validateFilters, canonicalCity } from './engine.js'
 import { scenarios } from './demo.js'
-import { parseListings } from './import.js'
+import TableInput from './TableInput.jsx'
+import { measurements, amountStep } from './budget.js'
+import { appendBatch, parseListings, previewFields } from './import.js'
 import {
   names,
   types,
@@ -53,7 +55,11 @@ export const icons = {
   minYear: CalendarDays,
   maxYear: CalendarDays,
   beds: BedDouble,
+  maxBeds: BedDouble,
   baths: Bath,
+  maxBaths: Bath,
+  minSqft: Scan,
+  maxSqft: Scan,
   directions: Compass,
   school: BookOpen,
   ac: Wind,
@@ -357,15 +363,15 @@ const areas = [
 export function FilterForm({ filters, onApply, cities }) {
   const [f, set] = useState(filters),
     [city, setCity] = useState('')
-  const change = (k, v) => set((x) => (k === 'mode' ? withMode(x, v) : toggle(x, k, v)))
+  const change = (k, v) => set((x) => toggle(x, k, v))
   const problem = validateFilters(f)
   const addCity = () => {
-    const value = city.trim()
+    const value = canonicalCity(city)
     if (!value) return
     change('cities', [...new Set([...f.cities, value])])
     setCity('')
   }
-  function field(k, title, placeholder, number = false) {
+  function field(k, title, placeholder, number = false, step = 1) {
     return (
       <label className="field">
         {title}
@@ -373,7 +379,7 @@ export function FilterForm({ filters, onApply, cities }) {
           type={number ? 'number' : 'text'}
           min={number ? 0 : undefined}
           max={k === 'discount' ? 100 : undefined}
-          step={number ? (k === 'baths' ? '0.5' : k === 'discount' ? 'any' : '1') : undefined}
+          step={number ? (k === 'discount' ? 'any' : step) : undefined}
           value={f[k] || ''}
           placeholder={placeholder}
           onChange={(e) => change(k, number ? Number(e.target.value) : e.target.value)}
@@ -411,7 +417,9 @@ export function FilterForm({ filters, onApply, cities }) {
       </div>
     )
   }
-  const options = [...new Set([...cities, ...areas])].filter((v) => v && !f.cities.includes(v))
+  const options = [...new Set([...cities.map(canonicalCity), ...areas])].filter(
+    (v) => v && !f.cities.includes(v),
+  )
   return (
     <form
       className="filter-form"
@@ -422,7 +430,7 @@ export function FilterForm({ filters, onApply, cities }) {
           ...f,
           school: f.school.trim(),
           zone: f.zone.trim(),
-          cities: city.trim() ? [...new Set([...f.cities, city.trim()])] : f.cities,
+          cities: city.trim() ? [...new Set([...f.cities, canonicalCity(city)])] : f.cities,
         })
       }}
     >
@@ -476,10 +484,27 @@ export function FilterForm({ filters, onApply, cities }) {
             </div>
           </div>
           <div className="fields filter-fields">
-            {field('minPrice', f.mode === 'rent' ? '月租下限 · CAD' : '预算下限 · CAD', '不限', true)}
-            {field('maxPrice', f.mode === 'rent' ? '月租上限 · CAD' : '预算上限 · CAD', '不限', true)}
-            {field('beds', '最少卧室', '不限', true)}
-            {field('baths', '最少卫浴', '不限', true)}
+            {field(
+              'minPrice',
+              f.mode === 'rent' ? '月租下限 · CAD' : '预算下限 · CAD',
+              '不限',
+              true,
+              amountStep,
+            )}
+            {field(
+              'maxPrice',
+              f.mode === 'rent' ? '月租上限 · CAD' : '预算上限 · CAD',
+              '不限',
+              true,
+              amountStep,
+            )}
+            {measurements.flatMap(({ min, max, step, field: key }) =>
+              [min, max].map((k) => (
+                <React.Fragment key={k}>
+                  {field(k, names[k] + (key === 'sqft' ? ' · ft²' : ''), '不限', true, step)}
+                </React.Fragment>
+              )),
+            )}
             {field('minYear', '建造年份从（含）', '如 1990', true)}
             {field('maxYear', '建造年份至（含）', '如 2010', true)}
           </div>
@@ -555,137 +580,142 @@ export function FilterForm({ filters, onApply, cities }) {
     </form>
   )
 }
-export function Importer({ incoming, onLoad, exists }) {
-  const [text, set] = useState(incoming?.text || ''),
-    [source, name] = useState(incoming ? 'Paragon 当前表格' : '粘贴数据')
-  const [error, fail] = useState(''),
-    [preview, read] = useState(null),
-    [append, merge] = useState(false)
-  const file = useRef()
-  function previewText(t) {
+export function ColumnCoverage({ batch }) {
+  const total = batch.listings.length
+  const coverage = useMemo(
+    () =>
+      Object.entries(previewFields).map(([key, label]) => ({
+        key,
+        label,
+        n: batch.listings.filter((r) => r[key] != null && r[key] !== '').length,
+      })),
+    [batch],
+  )
+  return (
+    <details className="coverage">
+      <summary>核对字段 · 共 {total} 套</summary>
+      <p>显示每列有值的房源数。空白与无效值不计入，原始数据中的无效单元格另列。</p>
+      {coverage.map(({ key, label, n }) => {
+        const bad = batch.invalidCounts?.[key]
+        const missing = batch.columns && !batch.columns.includes(key) && !n
+        return (
+          <div key={key} className="data-line">
+            <span>{label}</span>
+            <b>
+              {missing ? '无此列' : n + ' / ' + total}
+              {bad ? ' · 无效 ' + bad + ' 格' : ''}
+            </b>
+          </div>
+        )
+      })}
+    </details>
+  )
+}
+
+export function Importer({ incoming, onLoad, current }) {
+  const [text, set] = useState(incoming?.text || '')
+  const [input, preview] = useState(incoming)
+  const [error, fail] = useState('')
+  const [append, merge] = useState(!!current)
+  const parsed = useMemo(() => {
+    if (!input) return null
     try {
-      const r = parseListings(t)
-      fail('')
-      read(r)
+      return { ...parseListings(input.text), name: input.name || 'Paragon 当前表格' }
     } catch (e) {
-      fail(e.message)
-      read(null)
+      return { error: e.message }
     }
-  }
-  useEffect(() => {
-    if (incoming) {
-      set(incoming.text)
-      name('Paragon 当前表格')
-      previewText(incoming.text)
-    }
-  }, [incoming])
-  async function fileOpen(f) {
-    if (!f) return
-    if (f.size > 15000000) {
-      fail('请选择小于 15 MB 的文件')
-      return
-    }
-    try {
-      const t = await f.text()
-      set(t)
-      name(f.name)
-      previewText(t)
-    } catch {
-      fail('无法读取文件，请尝试粘贴。')
-    }
-  }
+  }, [input])
+  const result = useMemo(() => {
+    if (!parsed || parsed.error) return null
+    return current && append ? appendBatch(current, parsed) : { batch: parsed }
+  }, [current, append, parsed])
+  const message = error || parsed?.error
   return (
     <>
       <div className="mbody">
-        <div className="hint">
-          仅导入获准使用的房源字段，数据保存在本机浏览器。请勿粘贴客户信息或私密备注。
-        </div>
-        <button
-          className="drop"
-          onClick={() => file.current.click()}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault()
-            fileOpen(e.dataTransfer.files[0])
+        <p className="hint">仅导入获准使用的房源字段。保存到本机前，请核对 ML #、总数和列名。</p>
+        <TableInput
+          title="选择或拖入 CSV / TSV 文件"
+          hint="Paragon → Spreadsheet → Export to CSV"
+          label="或直接粘贴含表头的房源数据"
+          placeholder="ML #,Address,City,List Price,Exposure,Public Remarks"
+          value={text}
+          onChange={(t, name, problem = '') => {
+            set(t)
+            fail(problem)
+            preview(name ? { text: t, name } : null)
           }}
         >
-          <FileSpreadsheet />
-          <b>选择或拖入 CSV / TSV 文件</b>
-          <small>Paragon → Spreadsheet → Export to CSV</small>
-        </button>
-        <input
-          ref={file}
-          hidden
-          type="file"
-          accept=".csv,.tsv,.txt"
-          onChange={(e) => fileOpen(e.target.files[0])}
-        />
-        <button className="textbtn" onClick={() => download(csvHeader + '\r\n', 'listing-template.csv')}>
-          <Download size={14} />
-          下载空白模板
-        </button>
-        <label className="field paste">
-          或直接粘贴含表头的房源数据
-          <textarea
-            value={text}
-            placeholder="ML #,Address,City,List Price,Exposure,Public Remarks"
-            onChange={(e) => {
-              set(e.target.value)
-              read(null)
-              name('粘贴数据')
-              fail('')
-            }}
-            rows="4"
-          />
-        </label>
-        {error && (
+          <button
+            className="textbtn"
+            onClick={() => download(csvHeader + '\r\n', 'listing-template.csv')}
+          >
+            <Download size={14} />
+            下载空白模板
+          </button>
+        </TableInput>
+        {message && (
           <p className="warning" role="alert">
-            {error}
+            {message}
           </p>
         )}
-        {preview && (
+        {current && (
+          <>
+            <label className="row">
+              <input type="checkbox" checked={append} onChange={(e) => merge(e.target.checked)} />
+              追加到现有批次，补齐同一挂牌的空白字段
+            </label>
+            {!append && <p className="warning">替换将清除原批次、收藏、核实记录与搜索历史。</p>}
+          </>
+        )}
+        {result && (
           <div className="import-preview">
-            <b>{source}</b>
+            <b>{parsed.name}</b>
             <p>
-              共 {preview.total} 行 · {preview.listings.length} 套独立房源 · 重复 {preview.duplicates} 行
-              · 跳过 {preview.skipped} 行
+              共 {parsed.total} 行 · {parsed.listings.length} 套独立房源 · 重复 {parsed.duplicates} 行 ·
+              跳过 {parsed.skipped} 行
             </p>
-            {preview.listings.slice(0, 3).map((r) => (
+            <p>
+              首条 {parsed.listings[0].id} · 末条 {parsed.listings.at(-1).id}
+            </p>
+            {parsed.listings.slice(0, 3).map((r) => (
               <p key={r.id}>
                 {r.id}　{r.address}　{r.city}
               </p>
             ))}
-            {preview.warnings.map((w) => (
+            <ColumnCoverage batch={parsed} />
+            {parsed.warnings.map((w) => (
               <p key={w} className="warning">
                 {w}
               </p>
             ))}
-            <p>仅分析本次读取的数据，未覆盖表格以外的房源。</p>
+            {current && append && (
+              <p role="status">
+                新增 {result.added} 套 · 补齐 {result.updated} 套 · 冲突 {result.conflicts} 套。合并后共{' '}
+                {result.batch.listings.length} 套，冲突保留原记录。
+              </p>
+            )}
+            <p>只检查这次读到的房源，其他页需另行追加。</p>
           </div>
-        )}
-        {exists && (
-          <>
-            <label className="row">
-              <input type="checkbox" checked={append} onChange={() => merge(!append)} />
-              追加到现有批次，同一 ML # 保留原记录
-            </label>
-            <p className="hint">
-              {append
-                ? '如要更新价格，请重新导入完整批次。'
-                : '替换会清除原批次、收藏、核实记录与搜索历史。'}
-            </p>
-          </>
         )}
       </div>
       <div className="mfoot">
         <small>保存在此浏览器</small>
-        {preview ? (
-          <button className="btn primary" onClick={() => onLoad({ ...preview, name: source }, append)}>
-            {append ? '追加' : exists ? '替换并导入' : '导入并分析'} {preview.listings.length} 套
+        {result ? (
+          <button className="btn primary" onClick={() => onLoad(result)}>
+            {current ? (append ? '合并后共' : '替换并导入') : '导入并分析'}{' '}
+            {result.batch.listings.length} 套
           </button>
         ) : (
-          <button className="btn primary" onClick={() => previewText(text)}>
-            核对数据 <ArrowRight size={16} />
+          <button
+            className="btn primary"
+            onClick={() => {
+              fail('')
+              preview({ text, name: '粘贴数据' })
+            }}
+          >
+            核对数据
+            <ArrowRight size={16} />
           </button>
         )}
       </div>

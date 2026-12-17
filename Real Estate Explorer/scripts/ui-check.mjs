@@ -210,6 +210,151 @@ try {
   await btn('核实资料').click()
   assert.equal(await q('.mbody').evaluate((el) => el.scrollWidth - el.clientWidth), 0)
   await close()
+  await page.setViewportSize({ width: 1280, height: 780 })
+  const upload = (csv) =>
+    q('dialog input[type=file]')
+      .last()
+      .setInputFiles({
+        name: 'test.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csv),
+      })
+  const csvHeader = 'ML #,Unit,Address,City,Type,List Price,Beds,Baths,Sq Ft,BB,Status\n'
+  const csvRow = (i) =>
+    [
+      'D' + i,
+      301 + i,
+      '14970 Marine Drive',
+      'VRI',
+      'APTU',
+      i === 0 ? '850000' : '850000.01',
+      2,
+      2.5,
+      900,
+      i < 30 ? 'BB5' : i < 54 ? 'BB6' : i < 134 ? 'BB1' : '',
+      'A',
+    ].join(',')
+  await btn('导入房源').click()
+  await upload(csvHeader + Array.from({ length: 333 }, (_, i) => csvRow(i)).join('\n'))
+  await btn('导入并分析 333 套').waitFor()
+  await q('.coverage summary').click()
+  await match(q('.data-line'), '134 / 333')
+  // The next file replaces a valid preview, even if it is invalid.
+  await upload('Address,Price\nX,1234')
+  await match(q('dialog .warning'), '缺少 ML #')
+  assert.equal(await btn('导入并分析 333 套').count(), 0)
+  await upload(csvHeader + Array.from({ length: 333 }, (_, i) => csvRow(i)).join('\n'))
+  await btn('导入并分析 333 套').click()
+  await match(q('.progress'), '333 / 333')
+  await ask('列治文公寓，100万以内，正好两卧，至少两卫，客厅朝南或东南')
+  await match(q('.answer').last(), '54 套已符合')
+  await match(q('.answer').last(), '199 套暂无资料')
+  await match(q('.listing'), '仅 Exposure')
+  await q('.heart').first().click()
+  await btn('筛选').click()
+  assert.equal(await q('dialog').getByLabel('最多卧室').inputValue(), '2')
+  await q('dialog').getByLabel('最少卫浴').fill('2.5')
+  await page.getByLabel('最小面积').fill('901')
+  await page.getByLabel('最大面积').fill('900')
+  await match(q('.mfoot'), '下限不能超过上限')
+  await page.getByLabel('最小面积').fill('900')
+  await btn('应用筛选').click()
+  await match(q('.answer').last(), '54 套已符合')
+  await btn('导入房源').click()
+  await q('dialog textarea').fill(
+    'ML #,Unit,Address,Public Remarks\nD0,301,14970 Marine Drive,In-suite A/C\nD1,999,14970 Marine Drive,Wrong home\nD333,634,14970 Marine Drive,Unknown',
+  )
+  await btn('核对数据').click()
+  await match(q('.import-preview'), '新增 1 套 · 补齐 1 套 · 冲突 1 套')
+  await btn('合并后共 334 套').click()
+  await match(q('.progress'), '334 / 334')
+  await match(q('nav .num'), '1')
+  await match(q('.filter-summary'), '900 ft²')
+  await btn('核实工具').click()
+  await q('.address-lookup summary').click()
+  await page.getByLabel('Unit（可选）').fill('301')
+  await page.getByLabel('门牌和街道').fill('14970 Marine Drive')
+  await match(q('.address-lookup'), 'Semiahmoo Secondary')
+  await match(q('.address-lookup'), 'WHITE ROCK Elementary')
+  await match(q('.address-lookup'), '未核实单元')
+  await page.getByLabel('核实范围').selectOption('all')
+  await btn('朝向').click()
+  assert.equal(await q('.tool-row').count(), 40)
+  await btn('再显示 40 套').click()
+  assert.equal(await q('.tool-row').count(), 80)
+  await page.getByLabel('只看需复查').check()
+  const lookup = page.getByLabel('按编号或地址查找')
+  await lookup.fill('列治文')
+  await match(q('.workspace-tools'), '显示 333 / 334 套')
+  await lookup.fill('D333')
+  await match(q('.tool-row'), '缺朝向')
+  await q('.tool-row').click()
+  await btn('测客厅朝向').waitFor()
+  await page.keyboard.press('Escape')
+  await btn('规划').click()
+  await match(q('.tool-row'), '待核实')
+  await lookup.fill('')
+  await btn('估值').click()
+  await btn('补充评估表').click()
+  await upload('ML #,Actual Total,Assessment Year\nD0,1000000,2026\nD1,1000000,2026\nD2,1000000,2025')
+  await btn('应用 3 套评估').click()
+  await match(q('.tool-calc'), '试算 334 套 · 可比较 3 套 · 达标 1 套')
+  await q('.tool-calc select').selectOption('2026')
+  await match(q('.tool-calc'), '可比较 2 套 · 达标 1 套')
+  await match(q('.tool-row'), '上限为 $850,000')
+  await match(q('.tool-row'), '< 15%')
+  for (const width of [320, 420, 768, 1280]) {
+    await page.setViewportSize({ width, height: 740 })
+    assert.equal(
+      await q('.workspace-tools').evaluate((el) => el.scrollWidth - el.clientWidth),
+      0,
+      'tools width ' + width,
+    )
+  }
+  await btn('应用为必需条件').click()
+  await match(q('.answer').last(), '1 套已符合')
+  await match(q('.listing'), '15.0%')
+  await q('.tabs button').last().click()
+  await match(q('.listing'), '< 15%')
+  await q('.listing').filter({ hasText: '< 15%' }).first().locator('.openListing').click()
+  await match(q('.detail'), '上限为 $850,000')
+  await close()
+  await page.reload()
+  await match(q('.progress'), '334 / 334')
+  await match(q('.filter-summary'), '2026')
+  console.log(
+    'PASS · 333-row import, bad-file recovery, partial append, school/plan/assessment tools and exact price boundaries',
+  )
+
+  // Simulate a tab that missed a broadcast while suspended. Its stale local
+  // snapshot must never replace a newer batch, even with an identical ML #.
+  const stale = await context.newPage()
+  await stale.addInitScript(() => {
+    delete window.BroadcastChannel
+  })
+  await stale.goto(url)
+  await match(stale.locator('.progress'), '334 / 334')
+  const editor = await context.newPage()
+  await editor.goto(url)
+  await editor.getByRole('button', { name: '管理数据' }).click()
+  await editor.locator('.choice').filter({ hasText: '补充 BC Assessment' }).click()
+  await editor.locator('dialog textarea').fill('ML #,Actual Total,Assessment Year\nD5,1000000,2026')
+  await editor.getByText('应用 1 套评估').waitFor()
+  await btn('导入房源').click()
+  await upload('ML #,Unit,Address,City,List Price\nD5,888,100 New Road,Richmond,850000')
+  await page.getByLabel(/追加到现有批次/).uncheck()
+  await btn('替换并导入 1 套').click()
+  await match(q('.listing'), '100 New Road')
+  await match(editor.locator('.progress'), '1 / 1')
+  assert.equal(await editor.locator('dialog').count(), 0)
+  await stale.locator('.heart').first().click()
+  await match(stale.locator('.warning'), '另一窗口已更新数据')
+  await match(stale.locator('.listing'), '100 New Road')
+  await page.reload()
+  await match(q('.listing'), '100 New Road')
+  await editor.close()
+  await stale.close()
+  console.log('PASS · cross-tab batch replacement cancels open joins and refuses stale writes')
   assert.deepEqual(errors, [])
   console.log('PASS · widths 320–1440px, no unexpected network requests or browser errors')
 } catch (e) {

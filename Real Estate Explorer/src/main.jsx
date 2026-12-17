@@ -19,6 +19,7 @@ import {
   Sparkles,
   ArrowLeftRight,
   Calculator,
+  ClipboardCheck,
   Check,
 } from 'lucide-react'
 import { useWorkspace } from './store.js'
@@ -30,7 +31,11 @@ import {
   groups,
   names,
   initial,
-  scoreRow,
+  prepareListing,
+  scorePrepared,
+  retainedDecisions,
+  appendDecisions,
+  isCandidate,
   sorted,
   flip,
   identity,
@@ -42,8 +47,17 @@ import {
   sheet,
   download,
 } from './model.js'
-import { ChatPanel, Modal, FilterForm, Importer, Scenarios, HistoryList } from './controls.jsx'
+import {
+  ChatPanel,
+  Modal,
+  FilterForm,
+  Importer,
+  Scenarios,
+  HistoryList,
+  ColumnCoverage,
+} from './controls.jsx'
 import { Listing, Detail } from './Detail.jsx'
+import Tools from './Tools.jsx'
 import TaxJoin from './TaxJoin.jsx'
 import './styles.css'
 
@@ -65,35 +79,54 @@ const summary = (f) =>
     .map((k) => label(k, f))
     .join(' · ') || '全部房源'
 
+// The two rounds share the same local evidence. Geography depends on the
+// batch and corrected facts, never on budget or other search refinements.
 function useAnalysis(s, source, geo) {
+  const prepare = useMemo(() => {
+    const prepared = []
+    return (i) => (prepared[i] ??= prepareListing(source[i], s.facts, geo))
+  }, [source, s.facts, geo])
   const inputs = useMemo(
-    () => ({ filters: s.filters, manual: s.manual, facts: s.facts }),
-    [s.filters, s.manual, s.facts],
+    () => ({ filters: s.filters, manual: s.manual, prepare }),
+    [s.filters, s.manual, prepare],
   )
   const [output, set] = useState(null)
+  const completed = useRef()
   useEffect(() => {
     const rows = []
+    const last = completed.current
+    // A comparison must use the same batch, facts, map and manual decisions.
+    const prior =
+      last?.inputs.prepare === prepare &&
+      last.inputs.manual === inputs.manual &&
+      last.inputs.filters === s.previous?.filters
+        ? last.rows
+        : null
     let index = 0,
       timeout,
-      stop = false
+      nextPaint = 0
     function step() {
       const until = performance.now() + 12
       do {
         if (index >= source.length) break
-        rows.push(scoreRow(source[index++], inputs, geo))
+        rows.push(scorePrepared(prepare(index++), inputs.filters, inputs.manual))
       } while (performance.now() < until && index % 150 !== 0)
-      if (stop) return
-      set({ rows: [...rows], inputs, source })
-      if (index < source.length) timeout = setTimeout(step, 16)
+      if (index === source.length) {
+        completed.current = { rows, inputs }
+        set({ rows, inputs, prior })
+      } else {
+        if (performance.now() >= nextPaint) {
+          set({ rows: [...rows], inputs, prior })
+          nextPaint = performance.now() + 80
+        }
+        timeout = setTimeout(step, 16)
+      }
     }
     step()
-    return () => {
-      stop = true
-      clearTimeout(timeout)
-    }
-  }, [inputs, source, geo])
-  const rows = output?.source === source && output.inputs === inputs ? output.rows : []
-  return { rows, busy: rows.length < source.length }
+    return () => clearTimeout(timeout)
+  }, [inputs, source, prepare, s.previous])
+  const rows = output?.inputs === inputs ? output.rows : []
+  return { rows, prepare, prior: output?.prior, busy: rows.length < source.length }
 }
 
 function App({ s, update, error }) {
@@ -106,41 +139,54 @@ function App({ s, update, error }) {
     [view, setView] = useState('grid')
   const [modal, show] = useState(''),
     [incoming, receive] = useState(null)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [selected, select] = useState(''),
     [mobile, expand] = useState(false)
   const [notice, notify] = useState('')
   const main = useRef(null)
+  const imports = useRef(0)
   const source = s.batch?.listings || demo
-  const { rows, busy } = useAnalysis(s, source, geo)
+  const { rows, busy, prepare, prior } = useAnalysis(s, source, geo)
   const analysis = useMemo(() => report(rows, s.filters, !s.batch), [rows, s.filters, s.batch])
   const { stats } = analysis
   const activeReason = (tab === 'review' ? analysis.review : analysis.reasons).find(
     ({ key }) => key === reason,
   )
-  const picked = new Set(s.picks)
-  const favoriteRows = rows.filter((r) => picked.has(r.uid))
-  const selectedRow =
-    rows.find((r) => r.uid === selected) ||
-    (selected ? source.filter((x) => identity(x) === selected).map((x) => scoreRow(x, s, geo))[0] : null)
+  const picked = useMemo(() => new Set(s.picks), [s.picks])
+  const favoriteRows = useMemo(() => rows.filter((r) => picked.has(r.uid)), [rows, picked])
+  const selectedRow = useMemo(() => {
+    if (!selected || modal !== 'detail') return null
+    const known = rows.find((r) => r.uid === selected)
+    if (known || !busy) return known
+    const index = source.findIndex((x) => identity(x) === selected)
+    return index < 0 ? null : scorePrepared(prepare(index), s.filters, s.manual)
+  }, [selected, modal, rows, busy, source, prepare, s.filters, s.manual])
   const prev = s.previous
   const comparePrevious = !!prev && (!prev.fresh || modal === 'compare')
   const past = useMemo(() => {
-    if (!comparePrevious) return null
-    return source.map((x) => scoreRow(x, { ...s, filters: prev.filters }, geo))
-  }, [comparePrevious, prev, source, geo, s.manual, s.facts])
+    if (!comparePrevious || busy) return null
+    return prior || source.map((_, i) => scorePrepared(prepare(i), prev.filters, s.manual))
+  }, [comparePrevious, prev, source, prepare, s.manual, busy, prior])
   const change = useMemo(() => past && moves(past, rows), [past, rows])
-  const newUids = new Set(prev?.fresh ? [] : change?.added.map((x) => x.uid))
-  const visible = sorted(
-    favorites
-      ? favoriteRows
-      : rows.filter((r) =>
-          activeReason
-            ? activeReason.items.has(r)
-            : tab === 'all'
-              ? r.group === 'match' || r.group === 'review'
-              : tab === r.group,
-        ),
-    sort,
+  const newUids = useMemo(
+    () => new Set(prev?.fresh ? [] : change?.added.map((x) => x.uid)),
+    [prev, change],
+  )
+  const visible = useMemo(
+    () =>
+      sorted(
+        favorites
+          ? favoriteRows
+          : rows.filter((r) =>
+              activeReason
+                ? activeReason.items.has(r)
+                : tab === 'all'
+                  ? isCandidate(r)
+                  : tab === r.group,
+            ),
+        sort,
+      ),
+    [favorites, favoriteRows, rows, activeReason, tab, sort],
   )
   const repage = () => {
     more(36)
@@ -157,6 +203,12 @@ function App({ s, update, error }) {
     expand(false)
     repage()
   }
+  // A different batch may have the same ML #. Discard drafts from the old one.
+  useEffect(() => {
+    close()
+    setToolsOpen(false)
+    resetGroup()
+  }, [s.batchRevision])
   const openDetail = (r) => {
     select(r.uid)
     show('detail')
@@ -180,7 +232,8 @@ function App({ s, update, error }) {
         typeof e.data.text !== 'string'
       )
         return
-      receive({ text: e.data.text })
+      setToolsOpen(false)
+      receive({ text: e.data.text, sequence: ++imports.current })
       show('import')
       expand(false)
     }
@@ -213,6 +266,7 @@ function App({ s, update, error }) {
     }
   }
   function apply(filters, text, clearThread = false, kind = 'edit') {
+    setToolsOpen(false)
     const prevSearch = snapshot()
     const chat = clearThread ? [] : prevSearch.chat.slice(-7)
     const history = [prevSearch, ...s.history].slice(0, 25)
@@ -252,28 +306,10 @@ function App({ s, update, error }) {
     resetGroup()
     close()
   }
-  function importBatch(batch, append) {
-    if (append && s.batch) {
-      const old = new Set(source.map((x) => x.id.toUpperCase()))
-      const add = batch.listings.filter((r) => !old.has(r.id.toUpperCase()))
-      const dupes = batch.listings.length - add.length
-      update({
-        batch: {
-          ...batch,
-          name: '合并批次',
-          listings: [...source, ...add],
-          total: s.batch.total + batch.total,
-          duplicates: batch.duplicates + s.batch.duplicates + dupes,
-          skipped: batch.skipped + s.batch.skipped,
-          warnings: [
-            ...s.batch.warnings,
-            ...batch.warnings,
-            ...(dupes ? ['追加时跳过 ' + dupes + ' 条已有编号。'] : []),
-          ],
-        },
-        previous: null,
-      })
-      notify('新增 ' + add.length + ' 套，已存在 ' + dupes + ' 套')
+  function importBatch({ batch, added, updated, conflicts }) {
+    if (added != null) {
+      update({ batch, manual: appendDecisions(s, batch), previous: null })
+      notify('新增 ' + added + ' 套，补齐 ' + updated + ' 套，冲突 ' + conflicts + ' 套')
     } else {
       update({ ...initial(null), batch })
       notify('已导入 ' + batch.listings.length + ' 套，仅分析这批房源')
@@ -281,6 +317,10 @@ function App({ s, update, error }) {
     close()
     resetGroup()
   }
+  const taxListings = useMemo(
+    () => (modal === 'tax' ? source.map((x) => ({ ...x, ...s.facts[identity(x)] })) : []),
+    [modal, source, s.facts],
+  )
   function joinTax(patches) {
     const byId = new Map(patches.map((x) => [x.id, x]))
     const facts = { ...s.facts }
@@ -307,23 +347,7 @@ function App({ s, update, error }) {
   function changeFacts(patch) {
     const uid = selectedRow.uid
     const manual = { ...s.manual }
-    const affected = {
-      type: ['directions'],
-      city: ['zone', 'school', 'development'],
-      rear: ['directions'],
-      yardDirection: ['directions'],
-      planDirection: ['directions'],
-      schoolYear: ['school'],
-      lat: ['school', 'zone', 'development'],
-      lng: ['school', 'zone', 'development'],
-      zone: ['zone', 'development'],
-      lotSqft: ['development'],
-      ftna: ['development'],
-    }
-    const invalidate = new Set(Object.keys(patch).flatMap((key) => affected[key] || [key]))
-    manual[uid] = Object.fromEntries(
-      Object.entries(manual[uid] || {}).filter(([key]) => !invalidate.has(JSON.parse(key)[0])),
-    )
+    manual[uid] = retainedDecisions(manual[uid], Object.keys(patch))
     update({ facts: { ...s.facts, [uid]: { ...s.facts[uid], ...patch } }, manual })
   }
   function clearFacts() {
@@ -414,6 +438,10 @@ function App({ s, update, error }) {
                   </span>
                   {busy ? '分析中' : '已分析'} {rows.length} / {source.length} 套 <span>·</span>{' '}
                   {s.batch ? '仅当前批次' : '大温地区 · 示例数据'}
+                  <button className="textbtn verify" disabled={busy} onClick={() => setToolsOpen(true)}>
+                    <ClipboardCheck size={14} />
+                    核实工具
+                  </button>
                   {!favorites && !busy && (
                     <button className="textbtn" onClick={() => show('report')}>
                       筛选明细
@@ -567,9 +595,23 @@ function App({ s, update, error }) {
           {notice}
         </div>
       )}
+      {toolsOpen && (
+        <Modal title="核实工具" onClose={() => setToolsOpen(false)} kind="toolbox">
+          <Tools
+            rows={rows}
+            visible={visible}
+            filters={s.filters}
+            geo={geo}
+            demo={!s.batch}
+            open={openDetail}
+            join={() => show('tax')}
+            apply={(f) => apply(f, '调整筛选条件 · ' + summary(f))}
+          />
+        </Modal>
+      )}
       {!!modal && (
         <Modal
-          key={modal + (incoming?.text?.length || '')}
+          key={modal + (incoming?.sequence || '')}
           title={modal === 'detail' ? '房源详情' : keyNames[modal]}
           sub={modal === 'detail' ? selectedRow?.id : undefined}
           kind={['filter', 'detail'].includes(modal) ? 'drawer' : ''}
@@ -595,9 +637,7 @@ function App({ s, update, error }) {
               hasChanges={s.manual[selected] || s.facts[selected]}
             />
           )}
-          {modal === 'import' && (
-            <Importer incoming={incoming} onLoad={importBatch} exists={!!s.batch} />
-          )}
+          {modal === 'import' && <Importer incoming={incoming} onLoad={importBatch} current={s.batch} />}
           {modal === 'scenario' && <Scenarios onScenario={chooseScenario} />}
           {modal === 'history' && <HistoryList history={s.history} apply={usePrevious} />}
           {modal === 'report' && (
@@ -650,13 +690,8 @@ function App({ s, update, error }) {
               )}
             </div>
           )}
-          {modal === 'tax' && (
-            <TaxJoin
-              listings={source.map((r) => ({ ...r, ...s.facts[identity(r)] }))}
-              onApply={joinTax}
-            />
-          )}
-          {modal === 'compare' && prev && (
+          {modal === 'tax' && <TaxJoin listings={taxListings} onApply={joinTax} />}
+          {modal === 'compare' && prev && change && (
             <div className="mbody compare-body">
               <small>上一轮</small>
               <p>{prev.text}</p>
@@ -689,7 +724,9 @@ function App({ s, update, error }) {
                 {s.batch ? (
                   <>
                     {s.batch.name} · 共 {s.batch.total} 行，保留 {source.length} 套，重复{' '}
-                    {s.batch.duplicates} 行，跳过 {s.batch.skipped} 行。
+                    {s.batch.duplicates} 行，其中冲突 {s.batch.conflicts || 0} 行，跳过 {s.batch.skipped}{' '}
+                    行。
+                    <ColumnCoverage batch={s.batch} />
                     {s.batch.warnings.map((w, i) => (
                       <p key={i}>{w}</p>
                     ))}

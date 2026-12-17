@@ -29,7 +29,7 @@ const number =
 const otherBefore =
   /(?:[$￥]|租[房金]?|预算|价格|面积|评估价?|估值|翻新|装修|学年|学区|入学|\b(?:rent|budget|price|assessment|renovated|school year|sq\.? ?ft))\s*(?:年份?)?\s*(?:改成|是|为|在|[:：]|in|of|between|from|since|before|after)?\s*$/i
 const otherAfter =
-  /^\s*(?:[以之]?[前后]|之间|间)?的?\s*(?:平|尺|呎|元|万|加元|\/月|学年|学区|(?:bc\s*)?(?:评估|估值|assessment)|装修|翻新|入学|school year|renovat|sq\.?\s*(?:ft|feet)|square feet|sf\b|ft[²2]|cad|per month|\/mo)/i
+  /^\s*(?:[以之]?[前后]|之间|间)?的?\s*(?:平|尺|呎|元|万|加元|\/月|学年|学区|(?:bc\s*)?(?:评估|估值|assessment)|装修|翻新|入学|school year|renovat|sq\.?\s*(?:ft|feet)|square (?:feet|foot|metres?|meters?)|sf\b|ft[²2]|m[²2]|sqm\b|cad|per month|\/mo)/i
 
 // Both ends of a range are inclusive. Strict comparisons become inclusive integer bounds.
 function bounds(first, last, op) {
@@ -51,7 +51,7 @@ function bounds(first, last, op) {
   return { minYear: first, maxYear: first }
 }
 
-export function parseYear(text) {
+export function parseYear(text, { rent, previousRental } = {}) {
   let patch = {}
   const warnings = new Set()
   const source = text.replace(clear, () => {
@@ -86,6 +86,12 @@ export function parseYear(text) {
       if (otherBefore.test(before) || otherAfter.test(after)) continue
       if (range) {
         if (!first || !last) continue
+        // 1800–2000 might be rent. Keep it for the price parser when the
+        // request explicitly says rent, and clarify a bare follow-up.
+        if (!token[0].endsWith('年') && !end[0].endsWith('年')) {
+          if (rent) continue
+          if (previousRental) warnings.add('请注明这是月租范围还是建造年份。')
+        }
       } else {
         const standalone =
           /^(?:after|before|since)$/i.test(comparison) &&

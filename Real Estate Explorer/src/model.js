@@ -1,17 +1,10 @@
-import { emptyFilters, evaluate, assessGap } from './engine.js'
+import Papa from 'papaparse'
+import { dollars } from './assessment.js'
+import { emptyFilters, evaluate, directions as dirs, withMode } from './engine.js'
 import { scenarios } from './demo.js'
 
 export const types = { condo: 'Condo', house: '独立屋', townhouse: 'Townhouse' }
-export const dirs = {
-  N: '北',
-  NE: '东北',
-  E: '东',
-  SE: '东南',
-  S: '南',
-  SW: '西南',
-  W: '西',
-  NW: '西北',
-}
+export { dirs }
 export const special = {
   directions: '朝向',
   ac: '户内 A/C',
@@ -31,8 +24,12 @@ export const names = {
   maxPrice: '预算上限',
   minYear: '最早建成',
   maxYear: '最晚建成',
-  beds: '卧室',
-  baths: '卫浴',
+  beds: '最少卧室',
+  maxBeds: '最多卧室',
+  baths: '最少卫浴',
+  maxBaths: '最多卫浴',
+  minSqft: '最小面积',
+  maxSqft: '最大面积',
   ...special,
 }
 export const groups = {
@@ -42,7 +39,7 @@ export const groups = {
   unknown: '暂无资料',
   no: '不符合',
 }
-export const money = (n) => (n > 0 ? '$' + n.toLocaleString('en-CA') : '价格待查')
+export const money = (n) => (n > 0 ? dollars(n) : '价格待查')
 export const present = (x) => (Array.isArray(x) ? x.length > 0 : !!x)
 export const activeKeys = (f) => Object.keys(names).filter((k) => present(f[k]))
 export function label(k, f) {
@@ -55,9 +52,14 @@ export function label(k, f) {
     case 'mode':
       return v === 'rent' ? '出租' : '在售'
     case 'beds':
-      return v + '+ 房'
+    case 'maxBeds':
+      return (k === 'beds' ? '≥ ' : '≤ ') + v + ' 房'
     case 'baths':
-      return v + '+ 卫'
+    case 'maxBaths':
+      return (k === 'baths' ? '≥ ' : '≤ ') + v + ' 卫'
+    case 'minSqft':
+    case 'maxSqft':
+      return (k === 'minSqft' ? '≥ ' : '≤ ') + v.toLocaleString('en-CA') + ' ft²'
     case 'minPrice':
     case 'maxPrice':
       return (k === 'minPrice' ? '≥ ' : '≤ ') + money(v) + (f.mode === 'rent' ? ' / 月' : '')
@@ -81,12 +83,15 @@ export function label(k, f) {
   }
 }
 export const flip = (list, v) => (list.includes(v) ? list.filter((i) => i !== v) : [...list, v])
-export const toggle = (f, k, v) => ({
-  ...f,
-  [k]: v,
-  ...(!present(v) ? { preferences: f.preferences.filter((x) => x !== k) } : {}),
-  ...(k === 'discount' && !v ? { assessmentYear: 0 } : {}),
-})
+export const toggle = (f, k, v) =>
+  k === 'mode'
+    ? withMode(f, v)
+    : {
+        ...f,
+        [k]: v,
+        ...(!present(v) ? { preferences: f.preferences.filter((x) => x !== k) } : {}),
+        ...(k === 'discount' && !v ? { assessmentYear: 0 } : {}),
+      }
 export const initial = (scenario = 0) => ({
   batch: null,
   filters: scenario === null ? emptyFilters() : { ...emptyFilters(), ...scenarios[scenario][2] },
@@ -104,28 +109,77 @@ export const decision = (key, f) =>
     Array.isArray(f[key]) ? [...f[key]].sort() : f[key],
     key === 'discount' ? f.assessmentYear : null,
   ])
-export function scoreRow(raw, s, geo) {
-  const uid = identity(raw),
-    facts = s.facts[uid] || {}
-  const item = { ...raw, ...facts }
+// A change of property context can invalidate a decision, e.g. a condo's
+// living room and a detached home's rear yard have different meanings.
+const dependsOn = {
+  type: ['directions', 'development'],
+  city: ['zone', 'school', 'development'],
+  rear: ['directions'],
+  yardDirection: ['directions'],
+  planDirection: ['directions'],
+  schoolYear: ['school'],
+  lat: ['school', 'zone', 'development'],
+  lng: ['school', 'zone', 'development'],
+  zone: ['zone', 'development'],
+  lotSqft: ['development'],
+  ftna: ['development'],
+}
+export function retainedDecisions(decisions, changed) {
+  const invalid = new Set(changed.flatMap((key) => dependsOn[key] || [key]))
+  return Object.fromEntries(
+    Object.entries(decisions || {}).filter(([key]) => !invalid.has(JSON.parse(key)[0])),
+  )
+}
+
+export function appendDecisions(state, batch) {
+  const manual = { ...state.manual }
+  // appendBatch preserves original order and shares unchanged records.
+  state.batch.listings.forEach((raw, i) => {
+    const next = batch.listings[i]
+    if (raw === next) return
+    const uid = identity(raw)
+    if (!manual[uid]) return
+    const changed = Object.keys(next).filter(
+      (key) => raw[key] !== next[key] && !Object.hasOwn(state.facts[uid] || {}, key),
+    )
+    manual[uid] = retainedDecisions(manual[uid], changed)
+  })
+  return manual
+}
+
+// Resolve the map once per listing, independent of the filters being compared.
+export function prepareListing(raw, facts, geo) {
+  const uid = identity(raw)
+  const item = { ...raw, ...facts[uid] }
+  // Older imports may carry hint columns. Only the local GIS owns map evidence.
+  delete item.schoolHint
+  delete item.elementaryHint
+  delete item.zoneHint
   const hints =
-    geo && Number.isFinite(item.lat) && Number.isFinite(item.lng)
-      ? geo.lookup(item.lat, item.lng)
-      : item.lat == null && item.lng == null
-        ? (geo?.lookupAddress?.(item.address, item.city) ?? {})
-        : {}
-  const override = {},
-    f = s.filters
-  for (const key in special) {
-    const val = s.manual[uid]?.[decision(key, f)]
-    if (val) override[key] = val
-  }
-  const merged = { ...item, ...hints }
-  const result = evaluate(merged, f, override)
+    item.lat != null || item.lng != null
+      ? geo?.lookup(item.lat, item.lng, item.city)
+      : geo?.lookupAddress?.(item.address, item.city, item.unit)
+  return { ...item, ...hints, uid }
+}
+
+export function scorePrepared(item, f, manual) {
+  const override = {}
+  const decisions = manual[item.uid]
+  if (decisions)
+    for (const key in special) {
+      if (key === 'discount') continue
+      const val = decisions[decision(key, f)]
+      if (val) override[key] = val
+    }
+  const result = evaluate(item, f, override)
   const priority = result.checks.filter(
     (c) => c.status === 'yes' && f.preferences.includes(c.key),
   ).length
-  return { ...merged, uid, override, priority, gap: assessGap(item, f.assessmentYear), ...result }
+  return { ...item, override, priority, gap: result.comparison.gap, ...result }
+}
+
+export function scoreRow(raw, s, geo) {
+  return scorePrepared(prepareListing(raw, s.facts, geo), s.filters, s.manual)
 }
 export const countsOf = (rows) => {
   const stats = { match: 0, review: 0, unknown: 0, no: 0 }
@@ -157,28 +211,55 @@ export function moves(oldRows, newRows) {
   }
 }
 export function sheet(rows) {
-  const safe = (value) => {
-    const s = String(value ?? '')
-    const plain = typeof value === 'string' && /^[\s]*[=+@-]/.test(s) ? "'" + s : s
-    return '"' + plain.replaceAll('"', '""') + '"'
-  }
   return (
     '\uFEFF' +
-    [
-      ['ML #', 'Address', 'City', 'List Price', 'Year Built', 'Match Group', 'Checks', 'Notes'],
-      ...rows.map((r) => [
-        r.id,
-        r.address,
-        r.city,
-        r.price,
-        r.yearBuilt || '',
-        groups[r.group],
-        r.checks.map((c) => c.label + ' [' + c.status + '] ' + c.detail).join(' | '),
-        r.note,
-      ]),
-    ]
-      .map((row) => row.map(safe).join(','))
-      .join('\r\n')
+    Papa.unparse(
+      [
+        [
+          'ML #',
+          'Unit',
+          'Address',
+          'City',
+          'Type',
+          'Mode',
+          'Status',
+          'List Price',
+          'Year Built',
+          'Beds',
+          'Baths',
+          'Sq Ft',
+          'Actual Total',
+          'Assessment Year',
+          'Multi Parcel',
+          'Assessment Matched',
+          'Match Group',
+          'Checks',
+          'Notes',
+        ],
+        ...rows.map((r) => [
+          r.id,
+          r.unit,
+          r.address,
+          r.city,
+          r.type,
+          r.mode,
+          r.status,
+          r.price,
+          r.yearBuilt || '',
+          r.beds,
+          r.baths,
+          r.sqft,
+          r.assessed,
+          r.assessmentYear,
+          r.multiParcel,
+          r.assessmentMatched,
+          groups[r.group],
+          r.checks.map((c) => c.label + ' [' + c.status + '] ' + c.detail).join(' | '),
+          r.note,
+        ]),
+      ],
+      { quotes: true, escapeFormulae: /^\s*[=+@-]|^[\t\r]/ },
+    )
   )
 }
 export function download(data, name) {
@@ -190,4 +271,4 @@ export function download(data, name) {
   setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export const csvHeader =
-  'id,pid,address,city,type,mode,status,price,beds,baths,sqft,yearBuilt,exposure,rear,planDirection,remarks,features,view,ac,ocean,foreclosure,dock,school,schoolYear,assessed,assessmentYear,zone,development,lat,lng,planUrl,lotSqft,ftna,yardDirection,multiParcel,assessmentMatched'
+  'id,pid,unit,address,city,type,mode,status,price,beds,baths,sqft,yearBuilt,exposure,rear,planDirection,remarks,features,view,ac,ocean,foreclosure,dock,school,schoolYear,assessed,assessmentYear,zone,development,lat,lng,planUrl,lotSqft,ftna,yardDirection,multiParcel,assessmentMatched'

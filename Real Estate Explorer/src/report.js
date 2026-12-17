@@ -8,6 +8,9 @@ const reasons = {
   minPrice: '低于预算下限',
   maxPrice: '超预算',
   yearBuilt: '建造年份不符',
+  beds: '卧室数不符',
+  baths: '卫浴数不符',
+  sqft: '室内面积不符',
 }
 const scopeKeys = ['cities', 'type', 'mode', 'status']
 
@@ -41,7 +44,7 @@ export function report(rows, filters, isDemo) {
       for (const c of row.checks) {
         if (!['unknown', 'conflict'].includes(c.status) || filters.preferences.includes(c.key)) continue
         if (c.key === 'maxPrice' || c.key === 'minPrice') addGroup(pending, 'price', '挂牌价', row)
-        else addGroup(pending, c.key, names[c.key] || c.label, row)
+        else addGroup(pending, c.key, c.key === 'school' ? names.school : c.label, row)
       }
     }
   }

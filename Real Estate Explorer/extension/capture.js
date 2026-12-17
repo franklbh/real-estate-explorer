@@ -7,15 +7,40 @@ export function readVisibleResults(columns) {
   const group = 'table, [role="grid"], [role="table"]'
   const row = 'tr, [role="row"]'
   const cell = 'th, td, [role="cell"], [role="gridcell"], [role="columnheader"]'
-  const content = (node) => node.innerText.trim().replace(/[\t\r\n]+/g, ' ')
-  const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  function content(node) {
+    if (!visible(node)) return ''
+    // innerText includes aria-hidden and transparent descendants. Never copy those or nested tables.
+    const visibleText = (element) =>
+      Array.from(element.childNodes, (child) => {
+        if (child.nodeType === Node.TEXT_NODE) return child.data
+        if (child.nodeType !== Node.ELEMENT_NODE || child.matches(group) || !visible(child)) return ''
+        if (child.tagName === 'BR') return ' '
+        return visibleText(child)
+      }).join('')
+    return visibleText(node)
+      .trim()
+      .replace(/[\t\r\n]+/g, ' ')
+  }
+  const normalize = (s) =>
+    s
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, '')
+  const spans = (td) =>
+    td.colSpan > 1 ||
+    td.rowSpan === 0 ||
+    td.rowSpan > 1 ||
+    Number(td.getAttribute('aria-colspan')) > 1 ||
+    Number(td.getAttribute('aria-rowspan')) > 1
+  const index = (td, i) => Number(td.getAttribute('aria-colindex') || i + 1)
+  const misaligned = '结果表含有合并或错位的单元格，请改用 CSV。'
   const quote = (value) => '"' + value.replaceAll('"', '""') + '"'
   const tables = []
 
   function inspect(doc) {
     for (const table of doc.querySelectorAll(group)) {
       if (!visible(table)) continue
-      let keys
+      let keys, indices
       let firstRow = true
       const records = []
       for (const tr of table.querySelectorAll(row)) {
@@ -27,19 +52,25 @@ export function readVisibleResults(columns) {
           if (!firstRow && !tr.querySelector('th, [role="columnheader"]')) continue
           firstRow = false
           const labels = cells.map((td) => {
-            if (!visible(td)) return null
             const key = normalize(content(td))
             return Object.hasOwn(columns, key) ? columns[key] : null
           })
-          if (labels.includes('id') && labels.some((key) => key && key !== 'id')) keys = labels
+          if (labels.includes('id') && labels.some((key) => key && key !== 'id')) {
+            if (cells.some(spans)) return misaligned
+            keys = labels
+            indices = cells.map(index)
+            if (new Set(indices).size !== cells.length) return misaligned
+          }
           continue
         }
-        if (cells.length !== keys.length || cells.some((td) => td.colSpan > 1 || td.rowSpan > 1)) {
-          return '结果表含有合并或错位的单元格，请改用 CSV。'
-        }
+        if (
+          cells.length !== keys.length ||
+          cells.some((td, i) => spans(td) || index(td, i) !== indices[i])
+        )
+          return misaligned
         const values = []
         keys.forEach((key, i) => {
-          if (key) values.push(visible(cells[i]) ? content(cells[i]) : '')
+          if (key) values.push(content(cells[i]))
         })
         records.push(values.map(quote).join('\t'))
       }

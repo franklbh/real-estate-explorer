@@ -1,5 +1,8 @@
 // A common allowlist for pasted tables, CSV files and the side panel.
 // Keep ambiguous headers (e.g. plain "Remarks") out of page capture.
+export const missingValue =
+  /^(?:[-—?]+|n\/?a|null|unknown|unconfirmed|tbc|tbd|未提供|未知|待核实|待确认)$/i
+
 const headings = {
   id: [
     'ML #',
@@ -11,17 +14,20 @@ const headings = {
     'Listing ID',
     'Listing Number',
     'MLS ID',
+    'MLS Listing ID',
   ],
   pid: ['P.I.D.#', 'PID', 'Parcel ID', 'Parcel Identifier', 'PropertyID'],
   address: ['Address', 'Street Address', 'Property Address', 'Full Address'],
-  unit: ['Unit', 'Unit #', 'Unit Number', 'Suite #'],
+  unit: ['Unit', 'Unit #', 'Unit Number', 'Unit No.', 'Suite #', 'Suite Number'],
   city: ['City', 'City Name', 'Municipality', 'City/Town'],
   area: ['Sub-Area', 'Neighbourhood', 'Neighborhood'],
-  status: ['Status', 'Listing Status', 'MLS Status'],
-  type: ['Property Type', 'Type of Dwelling', 'Dwelling Type', 'Property Sub Type', 'Type'],
+  status: ['Status', 'Listing Status', 'MLS Status', 'ML Status'],
+  type: ['Type of Dwelling', 'Dwelling Type', 'Property Sub Type', 'Type', 'Dwelling'],
+  listingType: ['Property Type', 'Property Class', 'Listing Type', 'Listing Class', 'Class'],
   mode: ['Listing Mode', 'Sale or Rent', 'Transaction Type'],
   price: ['List Price', 'Current Price', 'Price', 'LP', 'LP $', 'Asking Price'],
-  monthlyRent: ['Monthly Rent'],
+  monthlyRent: ['Monthly Rent', 'Rent Per Month', 'Monthly Rental Rate'],
+  rentalStatus: ['Rental Status'],
   yearBuilt: [
     'Year Built',
     'Year Built Actual',
@@ -44,6 +50,8 @@ const headings = {
     '# of Bdrms',
     'Bdrms',
     'Bd',
+    'Beds Total',
+    'Total Beds',
   ],
   baths: [
     'Bathrooms',
@@ -54,6 +62,9 @@ const headings = {
     '# of Bathrooms',
     '# of Baths',
     'Bth',
+    'Baths Total',
+    'Total Baths',
+    '# of Bth (Full + Half)',
   ],
   sqft: [
     'Sq Ft',
@@ -64,6 +75,9 @@ const headings = {
     'Floor Area - Total',
     'Total Sq Ft',
     'Finished Floor Area',
+    'Floor Area - Total (Sq.Ft.)',
+    'Total Finished Floor Area',
+    'Total Finished Area',
     'Floor Area - Total Finished',
   ],
   lotSqft: ['Lot Area (Sq.Ft.)', 'Lot Size (Sq Ft)', 'Lot SqFt', 'Lot Size Square Feet'],
@@ -86,15 +100,23 @@ const headings = {
   ],
   view: ['View', 'View - Specify', 'BI', 'View - Realtor.ca', 'BI - View - Realtor.ca'],
   zone: ['Zoning', 'Zoning Code', 'Zone'],
-  planUrl: ['Floorplan URL', 'Floor Plan Link'],
-  AX1: ['Air Conditioning', 'AX1 - Air Conditioning', 'A/C'],
-  AY1: ['Air Cond./Central', 'AY1 - Air Cond./Central'],
-  AQ4: ['Geothermal', 'AQ4 - Geothermal'],
-  AQ5: ['Heat Pump', 'AQ5 - Heat Pump'],
-  BI4: ['BI4 - Ocean'],
-  BI8: ['BI8 - Water'],
-  AB4: ['AB4 - Court Ordered Sale'],
+  planUrl: ['Floorplan URL', 'Floor Plan Link', 'Floor Plan URL 1'],
 }
+
+export const featureTags = {
+  AX1: 'Air Conditioning',
+  AY1: 'Air Cond./Central',
+  AQ4: 'Geothermal',
+  AQ5: 'Heat Pump',
+  BI4: 'Ocean',
+  BI8: 'Water',
+  AB4: 'Court Ordered Sale',
+  AO12: 'Marina Nearby',
+  AO22: 'Waterfront Property',
+}
+
+for (const [code, label] of Object.entries(featureTags)) headings[code] = [label, code + ' - ' + label]
+headings.AX1.push('A/C')
 
 export const directions = [
   'East',
@@ -113,10 +135,16 @@ for (const prefix of ['BB', 'AI']) {
   })
 }
 
-export const normalizeHeading = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
+// Keep letters in all languages so e.g. a restricted heading cannot collapse to a public one.
+// Chrome serializes the capture function without its imports. Keep its comparison in sync.
+export const normalizeHeading = (text) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
 export const pageColumns = {}
 for (const [key, labels] of Object.entries(headings)) {
-  if (/^[A-Z]{2}\d$/.test(key)) labels.push(key)
+  if (/^[A-Z]{2}\d+$/.test(key)) labels.push(key)
   for (const label of labels) pageColumns[normalizeHeading(label)] = key
 }
 
@@ -130,8 +158,6 @@ const verified = {
   planHasNorth: [],
   assessmentMatched: [],
   multiParcel: ['Multiple Parcels', 'Multi-Parcel'],
-  schoolHint: [],
-  zoneHint: [],
   ac: ['Verified In-Unit AC', 'In Unit Cooling Verified'],
   ocean: ['Verified Ocean View'],
   foreclosure: ['Verified Foreclosure'],

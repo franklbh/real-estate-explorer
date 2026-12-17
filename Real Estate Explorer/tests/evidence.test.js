@@ -81,6 +81,12 @@ test('questions, installation options, restrictions and hypothetical amenities r
     ['ac', 'No in-suite A/C permitted.'],
     ['ac', 'Please verify in-suite air conditioning.'],
     ['ac', '户内可安装空调'],
+    ['ac', 'In-suite A/C to be installed.'],
+    ['ac', 'In-suite A/C roughed in.'],
+    ['ac', 'In-suite AC has been disconnected.'],
+    ['ac', '户内空调待安装'],
+    ['dock', 'Approved plans for your own private dock.'],
+    ['ocean', 'Living room ocean views subject to tree removal.'],
     ['ocean', 'Ocean view from living room?'],
     ['foreclosure', '法拍房？'],
     ['dock', 'Could build your own private dock.'],
@@ -94,7 +100,11 @@ test('questions, installation options, restrictions and hypothetical amenities r
 
 test('multiple claims within remarks are compared without borrowing unrelated negatives', () => {
   const filters = { ac: true }
-  for (const remarks of ['In-suite AC, but no A/C.', '户内有空调，但套内没有空调。']) {
+  for (const remarks of [
+    'In-suite AC, but no A/C.',
+    'Unit has A/C and no in-suite A/C.',
+    '户内有空调，但套内没有空调。',
+  ]) {
     const result = check({ remarks }, filters)
     assert.equal(result.status, 'conflict', remarks)
     assert.equal(result.source, 'Public Remarks')
@@ -102,6 +112,7 @@ test('multiple claims within remarks are compared without borrowing unrelated ne
   }
   for (const remarks of [
     'Unit has A/C but no parking.',
+    'Unit has A/C and no parking.',
     'A/C is installed in the suite.',
     'In-suite A / C.',
     'The suite has a central air-conditioning system.',
@@ -137,6 +148,13 @@ test('a question, negative tag or relative location cannot establish a compass d
   for (const listing of [
     { remarks: 'Living room is south of the kitchen.' },
     { remarks: 'Living room faces Westminster.' },
+    { remarks: 'The living room faces South Surrey.' },
+    { remarks: '客厅朝南素里公园' },
+    { exposure: 'S: False' },
+    { exposure: 'BB5 - N' },
+    { exposure: 'BB5 0' },
+    { exposure: 'BB5=否' },
+    { features: 'BB5 (无)' },
     { remarks: 'Living room faces south?' },
     { remarks: '客厅朝南？' },
     { exposure: 'South?' },
@@ -145,6 +163,9 @@ test('a question, negative tag or relative location cannot establish a compass d
     { features: 'No BB5' },
   ])
     assert.equal(check(listing, filter).status, 'unknown', JSON.stringify(listing))
+  assert.equal(check({ exposure: 'BB1: false, BB5: true' }, filter).status, 'yes')
+  assert.equal(check({ remarks: 'In South Surrey, the living room faces south.' }, filter).status, 'yes')
+  assert.equal(check({ exposure: 'N' }, { directions: ['N'] }).status, 'yes')
 })
 
 test('a missing school level stays open for review while a verified mismatch is explicit', () => {

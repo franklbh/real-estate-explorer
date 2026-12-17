@@ -1,6 +1,15 @@
 import Papa from 'papaparse'
-import { booleanValue, normalizePid, numericValue, readTable } from './import.js'
-import { fileColumns, normalizeHeading } from '../extension/columns.js'
+import { canonicalCity } from './engine.js'
+import { validAssessmentYear } from './assessment.js'
+import {
+  booleanValue,
+  normalizePid,
+  numericValue,
+  readTable,
+  fileKey,
+  propertyAddress,
+  sameUnit,
+} from './import.js'
 
 const fields = [
   'id',
@@ -11,6 +20,7 @@ const fields = [
   'assessmentMatched',
   'unit',
   'address',
+  'city',
 ]
 const clean = (value) =>
   String(value ?? '')
@@ -47,7 +57,7 @@ function indexBy(listings, getKey) {
 
 export function prepareTaxJoin(listings, text) {
   const { columns, data } = readTable(text)
-  const keys = columns.map((column) => fileColumns[normalizeHeading(column)])
+  const keys = columns.map(fileKey)
   for (const key of fields) {
     if (keys.filter((k) => k === key).length > 1)
       throw new Error('同一字段重复出现，请只保留一列 ' + key + '。')
@@ -122,6 +132,10 @@ export function prepareTaxJoin(listings, text) {
       reject('当前批次找不到对应房源。')
       continue
     }
+    if (listing.mode === 'rent') {
+      reject('出租房源不按月租比较评估总额。')
+      continue
+    }
     if (
       listing.multiParcel ||
       listing.assessmentMatched === false ||
@@ -134,11 +148,15 @@ export function prepareTaxJoin(listings, text) {
       reject('同一 PID 对应多套挂牌，请核实物业。')
       continue
     }
+    const incomingAddress = propertyAddress(row.address, row.unit)
     if (
-      (row.unit && clean(row.unit) !== clean(listing.unit)) ||
-      (row.address && clean(row.address) !== clean(listing.address))
+      (row.city && clean(canonicalCity(row.city)) !== clean(canonicalCity(listing.city))) ||
+      (row.unit && !sameUnit(row.unit, listing.unit)) ||
+      (row.address &&
+        (!incomingAddress ||
+          clean(incomingAddress) !== clean(propertyAddress(listing.address, listing.unit))))
     ) {
-      reject('Unit 或地址不一致，无法核实。')
+      reject('城市、Unit 或地址不一致，无法核实。')
       continue
     }
     const assessed = numericValue('assessed', row.assessed)
@@ -147,7 +165,7 @@ export function prepareTaxJoin(listings, text) {
       continue
     }
     const assessmentYear = row.assessmentYear
-    if (!/^(?:19|20)\d{2}$/.test(assessmentYear)) {
+    if (!validAssessmentYear(assessmentYear)) {
       reject('缺少四位评估年。')
       continue
     }

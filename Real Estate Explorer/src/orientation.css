@@ -60,6 +60,7 @@
   font-size: 12px;
   margin: 7px 0 0;
 }
+.orientation-tool p[role='status'],
 .orientation-tool p[role='alert'] {
   color: #a14112;
 }
@@ -108,6 +109,7 @@
   min-height: 0;
   line-height: 0;
   cursor: crosshair;
+  touch-action: manipulation;
 }
 .orientation-tool .orientation-image img {
   display: block;

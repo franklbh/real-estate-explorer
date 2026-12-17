@@ -16,7 +16,7 @@
 
 ## 表格准备
 
-每行保留唯一 ML #，并尽量附上 Address、Unit、City、Type of Dwelling、List Price、Year Built、Beds、Baths、Exposure、Features Included、Amenities、Fuel/Heating、Public Remarks。不要加入客户信息、经纪私密备注、登录信息或带访问凭据的链接。带逗号的价格和多行原文请按 CSV 规范加双引号。
+每行保留 ML #，并尽量附上 Address、Unit、City、Type of Dwelling、List Price、Year Built、Beds、Baths、Exposure、Features Included、Amenities、Fuel/Heating、Public Remarks。不要加入客户信息、经纪私密备注、登录信息或带访问凭据的链接。带逗号的价格和多行原文请按 CSV 规范加双引号。
 
 ```csv
 ML #,Unit,Address,City,Type of Dwelling,List Price,Year Built,Beds,Baths,Exposure,AX1,AY1,Public Remarks
@@ -24,16 +24,19 @@ DEMO-A,808,100 Sample Road,Richmond,Apartment/Condo,"$905,000",2008,2,2,South,Ye
 DEMO-B,809,100 Sample Road,Richmond,Apartment/Condo,919000,,2,2,,No,Yes,Air conditioned lobby.
 ```
 
-- 不同 ML # 分开保留。同一 ML # 的互补字段会合并，遇到不同 Unit 或其他矛盾时会提示并保留首次记录。请核对重复和跳过的行数。
-- 交易类型缺失时默认出售。出租请加 `mode` 列并填 `rent`，或用 Monthly Rent。不同类别的功能代码可能含义不同，出租资料请保留完整文字。挂牌状态需自行核实，导入不会实时更新。
-- 建造年份支持 Year Built、Yr Blt 等表头。请用四位年份，不清楚可留空。Age、Year Renovated 和 Assessment Year 不会用于推算 Year Built。已安装旧扩展时，先到 `chrome://extensions` 点一次重新加载，再打开侧边栏导入。
-- AX1、AY1、A/C 和供暖类型仅提供线索。自制表格中的小写 `ac` 代表已核实的户内制冷，填 true、false 或留空。只有核对过同一套房和图纸北向后才填写 `planDirection`。Floorplan URL 只接受 HTTPS 文字链接，不自动打开或下载。
+在「导入房源」选择文件，或粘贴含表头的表格后点「核对数据」。先看首末两条编号、总行数和跳过数，再展开「核对字段」。例如，表格没有 Year Built 时显示「无此列」。有这一列时显示填了有效年份的套数，格式有误的格子另计。请回到原表核对后再决定是否导入。
+
+- **追加或替换**　已有批次时默认追加。不同 ML # 分开保留。相同 ML # 需核对地址和 Unit，没有地址时需两边的 PID 一致。资料相符时只补空白或汇总 Features 和 View。房价、地址、Unit 或其他资料冲突时保留原记录并提示。要更新价格，请重新整理完整表格再替换。替换会清除原批次的核实、收藏和搜索历史。
+- **买租和房型**　Listing Type 或 Property Type 中的 Rental 表示出租，Residential Attached 和 Residential Detached 表示出售。房型另看 Type of Dwelling，例如 APTU 代表公寓。出租也可用 `mode` 填 `rent`，或保留 Monthly Rent、Rental Status 的值。缺少买租类别时按出售处理。同一行同时标为出售和出租，或出现两个不同价格，会跳过这一行。
+- **功能和方向**　出售表可用 BB5、AI8、AX1、AY1 等单列，填 Yes 或 No。出租表请保留完整描述，导入不会按出售房源的含义解释代码。A/C、AX1 和供暖设备仅作线索。自制模板小写 `ac` 表示核实过的户内制冷，填 true、false 或留空。核对同一套房和图纸北向后才填写 `planDirection`。
+- **公开资料**　备注请用 Public Remarks，或在本机模板的 `remarks` 列填写公开原文。大写开头的 Remarks 和经纪私密备注列会忽略。Floorplan URL 只接受 HTTPS 文字链接，不自动打开或下载。请自行确认链接和公开字段里没有私密内容。学区与分区的地图提示由本机地图生成，不能通过表格填写。
+- **建造年份**　支持 Year Built、Yr Blt 等表头。请用四位年份，不清楚可留空。Age、Year Renovated 和 Assessment Year 不会用于推算 Year Built。更新扩展后，请在 `chrome://extensions` 点一次重新加载，再打开侧边栏。
 
 ## 权限与验证范围
 
 扩展通过工具栏点击获得当前标签页的临时访问权限，只有再点 Analyze Results 才运行表格读取。脚本按 [字段清单](extension/columns.js) 提取文字，传给本机网页供预览。扩展未申请后台访问 Paragon、读取 Cookie 或剪贴板的权限。Chrome 的本机访问权限按主机声明，侧边栏固定连接 127.0.0.1 的 4173 端口。
 
-已在隔离的 Chrome 测试环境中用模拟页面验证扩展加载、侧边栏与本机页面通信、浏览器存储共享、表格解析及隐藏行和私密列排除。实际会员界面的结构、工具栏临时授权后的完整读取流程、真实导出字段和跨页覆盖范围均未现场验证。
+测试使用独立浏览器，临时扩展副本只为本机模拟的网页额外授权。已验证点击 Analyze Results、隐藏行和私密列排除、导入预览及侧边栏与网页双向同步。尚未在会员页面验证工具栏的临时授权、真实表格和导出文件，也未验证跨页覆盖范围。
 
 ## 单独补充 BC Assessment
 

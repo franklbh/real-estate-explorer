@@ -172,7 +172,7 @@ test('an unsupported requirement or invalid range never partially applies the re
     '帮我找有海景的公寓或独立屋',
     '找白石公寓，指定未知学区',
     '帮我找Richmond公寓，低于评估价150%',
-    '找公寓，面积不低于1990 sqft',
+    '找公寓，地块面积不低于1990 sqft',
     '帮我找月租$3500的公寓，低于评估价15%',
   ]) {
     const r = readSearch(request, whiteRock)
@@ -249,4 +249,177 @@ test('removing a feature cannot accidentally erase the city and property type in
     maxPrice: 3000000,
     school: '',
   })
+})
+
+test('bilingual size and room limits carry from chat into the same inclusive demo result', () => {
+  const expected = {
+    ...emptyFilters(),
+    cities: ['Richmond'],
+    mode: 'sale',
+    type: 'condo',
+    beds: 2,
+    maxBeds: 2,
+    baths: 1.5,
+    maxBaths: 2,
+    minSqft: 1018,
+    maxSqft: 1086,
+  }
+  for (const q of [
+    '找列治文公寓，恰好两房，一卫半到两卫，室内面积 1,018 至 1,086 平方英尺',
+    'Find a Richmond condo with exactly 2 bedrooms, 1.5-2 baths, between 1018 and 1086 sq ft',
+  ]) {
+    const result = readSearch(q, whiteRock)
+    assert.deepEqual(result.warnings, [], q)
+    assert.deepEqual(result.filters, expected, q)
+    const matched = score(result.filters).filter((r) => r.group === 'match')
+    assert.deepEqual(
+      matched.map((r) => r.id),
+      ['DEMO-103', 'DEMO-109', 'DEMO-110'],
+      q,
+    )
+  }
+  const missing = {
+    id: 'M',
+    city: 'Richmond',
+    mode: 'sale',
+    type: 'condo',
+    beds: 2,
+    baths: 2,
+    lotSqft: 1050,
+  }
+  assert.equal(scoreRow(missing, { ...initial(), filters: expected }).group, 'review')
+})
+
+test('amounts, assessments, interior square feet and years cannot claim one another’s numbers', () => {
+  for (const [q, expected] of [
+    ['预算1.025M', { mode: 'sale', maxPrice: 1025000 }],
+    ['月租$1,990，900 sqft', { mode: 'rent', maxPrice: 1990, minSqft: 900 }],
+    ['找公寓，面积不低于1990 sqft', { mode: 'sale', type: 'condo', minSqft: 1990 }],
+    [
+      '月租1990-2010，最多两房，至少一个半卫生间，室内1,990到2,010呎，2002年建',
+      {
+        mode: 'rent',
+        minPrice: 1990,
+        maxPrice: 2010,
+        maxBeds: 2,
+        baths: 1.5,
+        minSqft: 1990,
+        maxSqft: 2010,
+        minYear: 2002,
+        maxYear: 2002,
+      },
+    ],
+    [
+      '2至3卧，恰好2.5卫，八百到一千二百平方尺，预算95到110万，低于2025年估值百分之十五',
+      {
+        mode: 'sale',
+        beds: 2,
+        maxBeds: 3,
+        baths: 2.5,
+        maxBaths: 2.5,
+        minSqft: 800,
+        maxSqft: 1200,
+        minPrice: 950000,
+        maxPrice: 1100000,
+        assessmentYear: 2025,
+        discount: 15,
+      },
+    ],
+    [
+      '2+ beds, no more than 2.5 bathrooms, at most 900 ft², under $850K, built after 2001',
+      { mode: 'sale', beds: 2, maxBaths: 2.5, maxSqft: 900, maxPrice: 850000, minYear: 2002 },
+    ],
+  ]) {
+    const r = readSearch(q)
+    assert.deepEqual(r.warnings, [], q)
+    assert.deepEqual(r.filters, { ...emptyFilters(), ...expected }, q)
+  }
+})
+
+test('changing or clearing room and area bounds preserves unrelated edits and the previous snapshot', () => {
+  const prior = {
+    ...whiteRock,
+    beds: 2,
+    maxBeds: 2,
+    baths: 1.5,
+    maxBaths: 2.5,
+    minSqft: 800,
+    maxSqft: 1200,
+  }
+  const saved = structuredClone(prior)
+  for (const [q, patch] of [
+    ['改成至少三房，其他不变', { beds: 3, maxBeds: 0 }],
+    ['室内面积上限改成 1,000 尺', { maxSqft: 1000 }],
+    ['取消面积上限，卧室不限', { maxSqft: 0, beds: 0, maxBeds: 0 }],
+    ['去掉室内面积，卫浴不限', { minSqft: 0, maxSqft: 0, baths: 0, maxBaths: 0 }],
+    [
+      'remove bedrooms, clear bathrooms and remove square footage',
+      { beds: 0, maxBeds: 0, baths: 0, maxBaths: 0, minSqft: 0, maxSqft: 0 },
+    ],
+  ]) {
+    const r = readSearch(q, prior)
+    assert.deepEqual(r.warnings, [], q)
+    assert.deepEqual(r.filters, { ...prior, ...patch }, q)
+    assert.deepEqual(prior, saved)
+  }
+})
+
+test('unavailable criteria and malformed or ambiguous quantities do not apply partial updates', () => {
+  for (const q of [
+    '找白石公寓，三至两房',
+    '找公寓，1400–1100 sqft',
+    '找独立屋，恰好两点五房',
+    'Find a Richmond studio with exactly 0 bedrooms',
+    '找白石独立屋，2.25卫',
+    'Find a house with a 5,000 sqft lot',
+    '找白石独立屋，面积100平方米',
+    '找列治文公寓，必须有空调和洗衣机',
+    'Find a condo, must have 2 bedrooms and 3 balconies',
+    '帮我找独立屋，不要白石',
+    '找列治文公寓，不要法拍房',
+    '找白石公寓，排除海景',
+    '找白石，月租3500，面积不低于900',
+    '预算改成-120万',
+    '预算改成150万到',
+    '预算改成250',
+    '找独立屋，预算250万或300万',
+    '白石独立屋，Semiahmoo Elementary or Semiahmoo Secondary 学区',
+  ]) {
+    const result = readSearch(q, whiteRock)
+    assert.ok(result.warnings.length, q)
+    assert.deepEqual(result.filters, whiteRock, q)
+  }
+  for (const invalid of [
+    { beds: 3, maxBeds: 2 },
+    { baths: 2.5, maxBaths: 2 },
+    { minSqft: 800, maxSqft: 799 },
+    { beds: 1.5 },
+    { maxBaths: 2.25 },
+    { maxPrice: -1 },
+    { minSqft: Infinity },
+    { minPrice: NaN },
+    { discount: 101 },
+  ])
+    assert.ok(validateFilters({ ...emptyFilters(), ...invalid }), JSON.stringify(invalid))
+  assert.equal(
+    validateFilters({ ...emptyFilters(), baths: 0.5, maxBaths: 2.5, minSqft: 500, maxSqft: 500 }),
+    '',
+  )
+})
+
+test('city exclusions stay inside the selected set and school names stay distinct', () => {
+  const together = { ...whiteRock, cities: ['White Rock', 'South Surrey'] }
+  assert.deepEqual(parseChat('不考虑南素里，其他不变', together), whiteRock)
+  assert.deepEqual(parseChat('去掉白石，加上北温', together), {
+    ...together,
+    cities: ['South Surrey', 'North Vancouver'],
+  })
+  assert.deepEqual(parseChat('找 White Rock 或 South Surrey 的公寓，不要南素里', together), {
+    ...emptyFilters(),
+    mode: 'sale',
+    type: 'condo',
+    cities: ['White Rock'],
+  })
+  for (const school of ['Semiahmoo Trail Elementary', 'Semiahmoo Elementary', 'Semiahmoo Secondary'])
+    assert.deepEqual(parseChat('改成 ' + school + ' 学区', whiteRock), { ...whiteRock, school })
 })

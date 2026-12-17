@@ -4,6 +4,7 @@ const octants = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 
 export function measureDirection(points, width, height) {
   if (
+    !Array.isArray(points) ||
     points.length !== 4 ||
     !Number.isFinite(width) ||
     !Number.isFinite(height) ||
@@ -11,6 +12,8 @@ export function measureDirection(points, width, height) {
     height <= 0
   )
     return null
+  const valid = (n) => Number.isFinite(n) && n >= 0 && n <= 1
+  for (const p of points) if (!valid(p?.x) || !valid(p?.y)) return null
   const bearing = (from, to) => {
     const dx = (to.x - from.x) * width
     const dy = (to.y - from.y) * height
@@ -23,5 +26,10 @@ export function measureDirection(points, width, height) {
   if (north === null || outward === null) return null
   const degrees = (outward - north + 360) % 360
   const direction = octants[Math.round(degrees / 45) % 8]
-  return { direction, degrees, nearBoundary: Math.abs((degrees % 45) - 22.5) <= 3 }
+  // On either side of a 22.5° division, a slight marking error can change
+  // the octant. Account for floating point rounding at the inclusive limits.
+  const nearBoundary = Math.abs((degrees % 45) - 22.5) <= 3 + 1e-10
+  const sector = Math.floor(degrees / 45)
+  const between = nearBoundary ? [octants[sector], octants[(sector + 1) % 8]] : null
+  return { direction, degrees, nearBoundary, between }
 }
